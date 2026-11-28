@@ -1,0 +1,11 @@
+Version: 1.3.0-dev.1
+Runtime: win-x64
+Source commit: 475103e390762197500e9d1978eb73294cece467
+Source: https://github.com/nokura-dev/ViMarkdown/tree/475103e390762197500e9d1978eb73294cece467
+Build date: 2026-11-28 (Asia/Tokyo)
+Build host: macOS ARM64
+D2: v0.9.0
+Build: self-contained .NET 10 Release
+Tests: skipped for this build and publication
+README in ZIP: build-time version
+User verification: Windows editor context menu spacing fix confirmed
