@@ -26,11 +26,14 @@ public sealed partial class MainWindow
             WorkspaceConfiguration.DatabasePath());
         ConfigureWindowPlacement();
         if (Enum.TryParse<PageSortOrder>(_store.GetSetting("page-sort"), out var order) && Enum.IsDefined(order)) _pageSortOrder = order;
-        _rich.ImageResolver = _store.GetImage;
+        _rich.ImageResolver = ResolvePageImage;
+        _rich.DiagramEditRequested += id => OpenDiagramEditor(id);
+        _rich.DiagramCreateRequested += CreateDiagramAt;
+        _rich.DiagramChooseRequested += ChooseExistingDiagramAt;
         _rich.ImageCopyRequested += async data => await CopyImageAsync(data);
         _saveTimer.Tick += (_, _) => SaveCurrent(recordHistory: false);
         _historyTimer.Tick += (_, _) => SaveCurrent();
-        Closing += (_, e) => { if (!PrepareEditorWindowsForClose()) e.Cancel = true; };
+        Closing += HandleWorkspaceClosing;
         Closed += (_, _) =>
         {
             _saveTimer.Stop();
@@ -99,6 +102,35 @@ public sealed partial class MainWindow
             ?? throw new InvalidOperationException("初期ページが見つかりません: " + name);
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
+    }
+
+    private bool _waitingForDiagramClose;
+
+    private async void HandleWorkspaceClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_waitingForDiagramClose) { e.Cancel = true; return; }
+        if (!IsDetachedEditor && _diagramEditor is { IsVisible: true } diagram)
+        {
+            // Keep the DB alive until the asynchronous save/discard/cancel flow has finished.
+            e.Cancel = true;
+            _waitingForDiagramClose = true;
+            try
+            {
+                if (await diagram.RequestCloseAsync())
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        _waitingForDiagramClose = false;
+                        if (IsVisible) Close();
+                    });
+                    return;
+                }
+            }
+            catch (Exception ex) { _saveStatus.Text = "終了を中断しました: " + ex.Message; }
+            _waitingForDiagramClose = false;
+            return;
+        }
+        if (!PrepareEditorWindowsForClose()) e.Cancel = true;
     }
 
     private List<NoteChoice> NoteChoices(IEnumerable<WorkspaceItem>? items = null)

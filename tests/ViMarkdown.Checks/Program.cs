@@ -57,6 +57,25 @@ static void RunChecks(string[] args)
     Run(nameof(ScrollChecks), () => ScrollChecks.Run(Check));
     Run(nameof(D2PolicyChecks), () => D2PolicyChecks.Run(Check));
     Run(nameof(D2Checks), () => D2Checks.Run(Check, options.D2));
+    Run(nameof(DiagramModelChecks), () => DiagramModelChecks.Run(Check));
+    Run(nameof(DiagramStorageChecks), () => DiagramStorageChecks.Run(Check));
+    Run(nameof(DiagramCanvasChecks), () => DiagramCanvasChecks.Run(Check));
+    Run(nameof(DiagramRenderingChecks), () => DiagramRenderingChecks.Run(Check));
+    Run(nameof(DiagramImportChecks), () => DiagramImportChecks.Run(Check));
+    Run(nameof(DiagramLifecycleChecks), () => DiagramLifecycleChecks.Run(Check));
+    Run(nameof(DiagramStep1Checks), () => DiagramStep1Checks.Run(Check));
+    Run(nameof(DiagramStep2Checks), () => DiagramStep2Checks.Run(Check));
+    Run(nameof(DiagramStep3Checks), () => DiagramStep3Checks.Run(Check));
+    Run(nameof(DiagramEditingChecks), () => DiagramEditingChecks.Run(Check));
+    Run(nameof(DiagramConnectorChecks), () => DiagramConnectorChecks.Run(Check));
+    Run(nameof(DiagramStep4Checks), () => DiagramStep4Checks.Run(Check));
+    Run(nameof(DiagramStep5Checks), () => DiagramStep5Checks.Run(Check));
+    Run(nameof(DiagramStep6Checks), () => DiagramStep6Checks.Run(Check));
+    Run(nameof(DiagramStructureChecks), () => DiagramStructureChecks.Run(Check));
+    Run(nameof(DiagramAssetChecks), () => DiagramAssetChecks.Run(Check));
+    Run(nameof(DiagramStep7Checks), () => DiagramStep7Checks.Run(Check));
+    Run(nameof(DiagramExportChecks), () => DiagramExportChecks.Run(Check));
+    Run(nameof(DiagramStep8Checks), () => DiagramStep8Checks.Run(Check));
     Run(nameof(AffectedChecksChecks), () => AffectedChecksChecks.Run(Check, suites.Select(s => s.Name).ToArray()));
 
     var names = suites.Select(s => s.Name).ToArray();

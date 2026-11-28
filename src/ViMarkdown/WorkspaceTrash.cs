@@ -15,8 +15,15 @@ public sealed partial class MainWindow
             Background = WorkspaceColors.Editor, Foreground = WorkspaceColors.Text
         };
         var layout = new DockPanel { Margin = new Thickness(12) };
-        var help = new TextBlock { Text = "削除から30日経過したページは、アプリ起動時に完全削除されます。「削除」を押すと、選択したページを即時に完全削除します。", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+        var help = new TextBlock { Text = "ごみ箱に移してから30日経過したページと図面は、アプリ起動時に完全削除されます。", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         DockPanel.SetDock(help, Dock.Top); layout.Children.Add(help);
+        var kind = new ComboBox
+        {
+            ItemsSource = new[] { "ページ", "図面" }, SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        Avalonia.Automation.AutomationProperties.SetName(kind, "ごみ箱の種類");
+        DockPanel.SetDock(kind, Dock.Top); layout.Children.Add(kind);
         var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         var restore = new Button { Content = "復元", IsEnabled = false };
         var delete = new Button { Content = "削除", IsEnabled = false };
@@ -31,23 +38,46 @@ public sealed partial class MainWindow
         var body = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Background = WorkspaceColors.Editor, Foreground = WorkspaceColors.Text };
         details.Children.Add(body);
         Grid.SetColumn(details, 1); grid.Children.Add(list); grid.Children.Add(details); layout.Children.Add(grid);
-        void Reload()
-        {
-            list.ItemsSource = _store.TrashItems();
-            list.SelectedIndex = list.ItemCount > 0 ? 0 : -1;
-        }
-        list.SelectionChanged += (_, _) =>
+        void RefreshDetails()
         {
             var page = list.SelectedItem as WorkspaceItem;
-            restore.IsEnabled = page is not null;
+            var diagram = list.SelectedItem as StoredDiagram;
+            restore.IsEnabled = page is not null || diagram is not null;
+            delete.IsVisible = kind.SelectedIndex == 0;
             delete.IsEnabled = page is not null;
-            date.Text = page?.DeletedAt is { } deleted ? "削除日: " + deleted.ToLocalTime().ToString(PageNaming.TimestampFormat) : "ごみ箱は空です";
-            body.Text = page?.Body ?? "";
-        };
+            var deleted = page?.DeletedAt ?? diagram?.DeletedAt;
+            date.Text = deleted is { } timestamp
+                ? "削除日: " + timestamp.ToLocalTime().ToString(PageNaming.TimestampFormat)
+                : "ごみ箱は空です";
+            body.Text = diagram is null ? page?.Body ?? "" : $"{diagram.Name}\n図面ID  {diagram.Id}";
+        }
+
+        void Reload()
+        {
+            if (kind.SelectedIndex == 1) list.ItemsSource = _store.TrashedDiagrams();
+            else list.ItemsSource = _store.TrashItems();
+            list.SelectedIndex = list.ItemCount > 0 ? 0 : -1;
+            RefreshDetails();
+        }
+
+        kind.SelectionChanged += (_, _) => Reload();
+        list.SelectionChanged += (_, _) => RefreshDetails();
         restore.Click += (_, _) =>
         {
-            if (list.SelectedItem is not WorkspaceItem page) return;
-            try { _store.Restore(page.Id); ReloadLists(); Reload(); }
+            try
+            {
+                if (list.SelectedItem is WorkspaceItem page)
+                {
+                    _store.Restore(page.Id);
+                    ReloadLists();
+                }
+                else if (list.SelectedItem is StoredDiagram diagram)
+                {
+                    _store.RestoreDiagram(diagram.Id);
+                    RefreshDiagramPreviews();
+                }
+                Reload();
+            }
             catch (Exception ex) { date.Text = "復元失敗: " + ex.Message; }
         };
         close.Click += (_, _) => dialog.Close();
@@ -59,7 +89,6 @@ public sealed partial class MainWindow
         };
         dialog.Content = layout;
         Reload();
-        if (list.ItemCount == 0) date.Text = "ごみ箱は空です";
         await dialog.ShowDialog(this);
     }
 }

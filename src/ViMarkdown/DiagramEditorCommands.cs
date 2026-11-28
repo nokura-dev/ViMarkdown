@@ -1,0 +1,150 @@
+using Avalonia;
+using Avalonia.VisualTree;
+using Avalonia.Input.Platform;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+
+namespace ViMarkdown;
+
+public sealed partial class DiagramEditorWindow
+{
+    private static readonly DataFormat<string> DiagramClipboardFormat=DataFormat.CreateStringApplicationFormat("ViMarkdown.DiagramSelection");
+    private bool _clipboardBusy;
+
+    private MenuItem CommandItem(string label,Action action,Func<bool>? enabled=null)
+    {
+        var item=new MenuItem {Header=label};
+        item.Click += (_,_)=>action();
+        void Refresh()=>item.IsEnabled=enabled?.Invoke() ?? true;
+        Refresh();_canvas.SelectionChanged += _=>Refresh();_canvas.HistoryChanged += Refresh;
+        return item;
+    }
+    private Control[] ArrangeItems() =>
+    [
+        CommandItem("左揃え",()=>_canvas.Align("left"),()=>_canvas.SelectedShapes.Count>=2),
+        CommandItem("左右中央揃え",()=>_canvas.Align("center-x"),()=>_canvas.SelectedShapes.Count>=2),
+        CommandItem("右揃え",()=>_canvas.Align("right"),()=>_canvas.SelectedShapes.Count>=2),
+        new Separator(),
+        CommandItem("上揃え",()=>_canvas.Align("top"),()=>_canvas.SelectedShapes.Count>=2),
+        CommandItem("上下中央揃え",()=>_canvas.Align("center-y"),()=>_canvas.SelectedShapes.Count>=2),
+        CommandItem("下揃え",()=>_canvas.Align("bottom"),()=>_canvas.SelectedShapes.Count>=2),
+        new Separator(),
+        CommandItem("水平均等配置",()=>_canvas.Distribute(true),()=>_canvas.SelectedShapes.Count>=3),
+        CommandItem("垂直均等配置",()=>_canvas.Distribute(false),()=>_canvas.SelectedShapes.Count>=3)
+    ];
+    private MenuItem[] OrderItems() =>
+    [
+        CommandItem("最前面へ",()=>_canvas.Reorder("front"),()=>_canvas.SelectionCount>0),
+        CommandItem("前面へ",()=>_canvas.Reorder("forward"),()=>_canvas.SelectionCount>0),
+        CommandItem("背面へ",()=>_canvas.Reorder("backward"),()=>_canvas.SelectionCount>0),
+        CommandItem("最背面へ",()=>_canvas.Reorder("back"),()=>_canvas.SelectionCount>0)
+    ];
+    private void ConfigureEditingCommands()
+    {
+        AddHandler(KeyDownEvent, (_,e)=>
+        {
+            if(e.Key==Key.Escape && _canvas.ConnectionMode && !IsDialogActive)
+            {
+                e.Handled=true;
+                _canvas.SetConnectionMode(false);
+                _canvas.Focus();
+                return;
+            }
+            if(!(e.KeyModifiers==KeyModifiers.Control ||
+                OperatingSystem.IsMacOS() && e.KeyModifiers==KeyModifiers.Meta)) return;
+            if(e.Key==Key.I)
+            {
+                e.Handled=true;
+                if(!IsDialogActive && !IsPaletteDragActive)
+                {
+                    _canvas.SetConnectionMode(true);
+                    _canvas.Focus();
+                }
+            }
+            else if(e.Key==Key.W)
+            {
+                e.Handled=true;
+                if(!IsDialogActive && !IsPaletteDragActive) Close();
+            }
+        },RoutingStrategies.Tunnel);
+        var menu=new ContextMenu();
+        menu.ItemsSource=new MenuItem[]
+        {
+            new() {Header="グループ",Icon=ToolbarButtons.CreateIcon("group"),ItemsSource=new[]
+            {
+                CommandItem("グループ化",_canvas.GroupSelected,()=>_canvas.SelectedShapes.Count>=2),
+                CommandItem("グループ解除",_canvas.UngroupSelected,()=>_canvas.SelectedShapes.Any(s=>s.Kind=="group"))
+            }},
+            new() {Header="反転",Icon=ToolbarButtons.CreateIcon("flip-horizontal"),ItemsSource=new[]
+            {
+                CommandItem("上下",()=>_canvas.EditSelected(s=>s.FlipVertical=!s.FlipVertical),()=>_canvas.SelectedShapes.Count>0),
+                CommandItem("水平",()=>_canvas.EditSelected(s=>s.FlipHorizontal=!s.FlipHorizontal),()=>_canvas.SelectedShapes.Count>0)
+            }},
+            new() {Header="回転",Icon=ToolbarButtons.CreateIcon("rotate-clockwise"),ItemsSource=new[] {45,90,180}.Select(degrees=>
+                CommandItem($"時計回り{degrees}°",()=>_canvas.EditSelected(s=>s.Rotation=((s.Rotation+degrees)%360+360)%360),
+                    ()=>_canvas.SelectedShapes.Count>0)).ToArray()},
+            new() {Header="重なり順",Icon=ToolbarButtons.CreateIcon("layers"),ItemsSource=OrderItems()},
+            new() {Header="整列",Icon=ToolbarButtons.CreateIcon("align"),ItemsSource=ArrangeItems()}
+        };
+        _canvas.ContextMenu=menu;
+        AddHandler(KeyDownEvent,async (_,e)=>
+        {
+            // Native input fields retain their own editing and clipboard shortcuts.
+            if(e.Handled || (e.Source as Visual)?.GetSelfAndVisualAncestors().Any(v=>v is TextBox or NumericUpDown or ComboBox)==true || IsDialogActive) return;
+            var command=(e.KeyModifiers & (KeyModifiers.Control|KeyModifiers.Meta))!=0;
+            if(!command) return;
+            var shift=e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            switch(e.Key)
+            {
+                case Key.Z: if(shift)_canvas.Redo();else _canvas.Undo();break;
+                case Key.Y: _canvas.Redo();break;
+                case Key.A: _canvas.SelectAll();break;
+                case Key.C: e.Handled=true;await CopyShapesAsync(false);return;
+                case Key.X: e.Handled=true;await CopyShapesAsync(true);return;
+                case Key.V: e.Handled=true;await PasteShapesAsync();return;
+                case Key.G: if(shift)_canvas.UngroupSelected();else _canvas.GroupSelected();break;
+                case Key.D: _canvas.DuplicateSelected();break;
+                default:return;
+            }
+            e.Handled=true;
+        },RoutingStrategies.Bubble);
+    }
+    private async Task CopyShapesAsync(bool cut)
+    {
+        if(_clipboardBusy) return;
+        var json=_canvas.CopySelection();
+        if(json is null) return;
+        var copied=DiagramDocument.FromJson(json);
+        var ids=copied.Shapes.Select(s=>s.Id).Concat(copied.Connectors.Select(c=>c.Id)).ToArray();
+        var before=_document.ToJson();
+        _clipboardBusy=true;
+        try
+        {
+            if(Clipboard is not {} clipboard) throw new InvalidOperationException("クリップボードを利用できません。");
+            var item=DataTransferItem.CreateText("ViMarkdownの図形");item.Set(DiagramClipboardFormat,json);
+            var data=new DataTransfer();data.Add(item);
+            await clipboard.SetDataAsync(data);
+            // Never remove a different selection, or edits made while the OS clipboard was busy.
+            if(cut && !_closingApproved && !_editorClosed && _document.ToJson()==before) _canvas.DeleteIds(ids);
+        }
+        catch(Exception ex){_status.Text="図形のコピーに失敗しました: "+ex.Message;}
+        finally{_clipboardBusy=false;}
+    }
+    private async Task PasteShapesAsync()
+    {
+        if(_clipboardBusy) return;
+        _clipboardBusy=true;
+        try
+        {
+            if(Clipboard is not {} clipboard) throw new InvalidOperationException("クリップボードを利用できません。");
+            var json=await clipboard.TryGetValueAsync(DiagramClipboardFormat);
+            if(_closingApproved || _editorClosed) return;
+            if(json is null) { _status.Text="貼り付け可能なViMarkdownの図形がありません";return; }
+            _canvas.PasteContents(json);
+        }
+        catch(Exception ex){_status.Text="図形の貼り付けに失敗しました: "+ex.Message;}
+        finally{_clipboardBusy=false;}
+    }
+}

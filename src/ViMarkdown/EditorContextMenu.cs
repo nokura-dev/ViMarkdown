@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using AvaloniaEdit;
 
 namespace ViMarkdown;
@@ -24,9 +27,9 @@ public sealed partial class MainWindow
 
     private void ConfigureEditorContextMenu(TextEditor editor)
     {
-        MenuItem Conversion(string label, string target)
+        MenuItem Conversion(string label, string target, string? icon = null)
         {
-            var item = new MenuItem { Header = label };
+            var item = new MenuItem { Header = label, Icon = icon is null ? null : ToolbarButtons.CreateIcon(icon) };
             item.Click += (_, _) =>
             {
                 if (_mode != EditorMode.Insert || editor.SelectionLength == 0 || editor.IsReadOnly)
@@ -54,11 +57,29 @@ public sealed partial class MainWindow
             };
             return item;
         }
+        int? contextOffset=null;
+        string? contextDiagram=null;
+        var diagramItem = new MenuItem { Header = "ダイアグラム", Icon = ToolbarButtons.CreateIcon("diagram") };
+        var diagramActions = DiagramPicker.CreateMenuItems(
+            () => CreateDiagramAt(contextOffset ?? editor.CaretOffset),
+            () => ChooseExistingDiagramAt(contextOffset ?? editor.CaretOffset));
+        diagramItem.Click += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, diagramItem) && contextDiagram is { } id) OpenDiagramEditor(id);
+        };
+        editor.AddHandler(Control.ContextRequestedEvent,(_,e)=>
+        {
+            contextOffset=editor.CaretOffset;
+            if(e.TryGetPosition(editor,out var point))
+                contextOffset=editor.GetPositionFromPoint(point) is {} position
+                    ? editor.Document.GetOffset(position.Location) : editor.Document.TextLength;
+        },RoutingStrategies.Tunnel);
         var items = new Control[]
         {
             new MenuItem
             {
                 Header = "表",
+                Icon = ToolbarButtons.CreateIcon("table"),
                 ItemsSource = new[]
                 {
                     Conversion("表へ変換", "Markdownの表"),
@@ -69,6 +90,7 @@ public sealed partial class MainWindow
             new MenuItem
             {
                 Header = "リスト",
+                Icon = ToolbarButtons.CreateIcon("list"),
                 ItemsSource = new[]
                 {
                     Conversion("チェックボックスへ変換", "Markdownチェックボックス"),
@@ -79,6 +101,7 @@ public sealed partial class MainWindow
             new MenuItem
             {
                 Header = "コード",
+                Icon = ToolbarButtons.CreateIcon("code"),
                 ItemsSource = new[]
                 {
                     Conversion("コードブロックへ変換", "コードブロック"),
@@ -86,14 +109,39 @@ public sealed partial class MainWindow
                 }
             },
             new Separator(),
-            Conversion("標準テキストに変換", "標準テキスト")
+            Conversion("標準テキストに変換", "標準テキスト", "text"),
+            new Separator(),
+            diagramItem
         };
-        var menu = new ContextMenu { ItemsSource = items };
+        var menu = new EditorContextMenu { ItemsSource = items };
         menu.Opening += (_, e) =>
         {
-            e.Cancel = _mode != EditorMode.Insert || editor.SelectionLength == 0;
-            foreach (var item in items.OfType<MenuItem>()) item.IsEnabled = !editor.IsReadOnly;
+            e.Cancel = _isSlideshow || _activePageId is null;
+            var offset=contextOffset ?? editor.CaretOffset;
+            contextDiagram = DiagramAtOffset(offset);
+            diagramItem.Header = contextDiagram is null ? "ダイアグラム" : "ダイアグラムを編集";
+            diagramItem.ItemsSource = contextDiagram is null ? diagramActions : null;
+            diagramItem.IsEnabled=!editor.IsReadOnly && !IsPageDetached;
+            var conversionVisible=_mode==EditorMode.Insert && editor.SelectionLength>0;
+            foreach(var item in items.Where(item=>!ReferenceEquals(item,diagramItem)))
+            {
+                item.IsVisible=conversionVisible;
+                if(item is MenuItem command)command.IsEnabled=!editor.IsReadOnly;
+            }
         };
         editor.ContextMenu = menu;
+    }
+}
+
+internal sealed class EditorContextMenu : ContextMenu
+{
+    protected override Type StyleKeyOverride => typeof(ContextMenu);
+
+    protected override void OnAttachedToLogicalTree(LogicalTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToLogicalTree(e);
+        // A single row can be shorter than the native Win32 popup window.
+        if (OperatingSystem.IsWindows() && Parent is Popup popup)
+            popup.ShouldUseOverlayLayer = true;
     }
 }

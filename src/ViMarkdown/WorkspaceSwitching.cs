@@ -8,7 +8,7 @@ public sealed partial class MainWindow
 
     private async Task SwitchWorkspaceAsync()
     {
-        if (IsDetachedEditor || _switchingWorkspace || OwnedWindows.Any(w => w.IsVisible)) return;
+        if (IsDetachedEditor || _switchingWorkspace || _waitingForDiagramClose || OwnedWindows.Any(w => w.IsVisible)) return;
         _switchingWorkspace = true;
         WorkspaceStore? candidate = null;
         string? temporary = null;
@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         _saveTimer.Stop();
         _historyTimer.Stop();
         _store = store;
-        _rich.ImageResolver = store.GetImage;
+        _rich.ImageResolver = ResolvePageImage;
         _dirty = false;
         _activePageId = _noteId = _automaticPageNameId = _pageRangeEndId = null;
         _rebuilding = true;

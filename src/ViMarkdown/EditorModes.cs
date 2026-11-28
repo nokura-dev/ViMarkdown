@@ -66,6 +66,7 @@ public sealed partial class MainWindow
         }
         SyncRichContentPadding();
         _mode = mode;
+        if (mode != EditorMode.Insert) _rich.InvalidateImages();
         _anchor = mode == EditorMode.Visual ? _caret : null;
         _editor.IsVisible = mode == EditorMode.Insert;
         _preview.IsVisible = !_editor.IsVisible;

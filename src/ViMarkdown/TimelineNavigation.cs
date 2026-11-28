@@ -34,12 +34,21 @@ public sealed partial class MainWindow
         menuButton.HorizontalAlignment = HorizontalAlignment.Center;
         menuButton.VerticalAlignment = VerticalAlignment.Center;
         var shortcuts = new MenuItem { Header = "ショートカット一覧" };
+        var recovery = new MenuItem { Header = "未保存の図面を復元" };
+        recovery.Click += async (_, _) => await OfferDiagramRecoveryAsync();
+        var unused = new MenuItem { Header = "未使用図面の一覧" };
+        unused.Click += async (_, _) => await ShowUnusedDiagramsAsync();
+        var diagramManagement = new MenuItem
+        {
+            Header = "ダイアログ図面の管理",
+            ItemsSource = new[] { recovery, unused }
+        };
         var storage = new MenuItem { Header = "データ保存場所の切替" };
         storage.Click += async (_, _) => await SwitchWorkspaceAsync();
         var about = new MenuItem { Header = "このアプリについて" };
         var menu = new MenuFlyout
         {
-            ItemsSource = new[] { shortcuts, storage, about },
+            ItemsSource = new[] { diagramManagement, storage, shortcuts, about },
             // Let the button handle its own toggle without light-dismiss
             // closing the menu before the click handler observes IsOpen.
             OverlayInputPassThroughElement = menuButton,

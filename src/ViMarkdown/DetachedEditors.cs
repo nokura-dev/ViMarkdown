@@ -142,6 +142,7 @@ public sealed partial class MainWindow
             FinishBlockInsert();
             return SaveCurrent();
         }
+        if (!CloseDiagramEditor()) return false;
         FinishBlockInsert();
         foreach (var window in _detachedEditors.Values) window.FinishBlockInsert();
         if (!SaveAllEditors()) return false;

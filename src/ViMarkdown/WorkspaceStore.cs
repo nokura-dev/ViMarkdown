@@ -24,7 +24,8 @@ public sealed partial class WorkspaceStore : IDisposable
         }
     }
     public void PurgeExpired(DateTimeOffset now) => Execute(
-        "DELETE FROM items WHERE is_note=0 AND deleted_at IS NOT NULL AND deleted_at<=$cutoff",
+        "DELETE FROM items WHERE is_note=0 AND deleted_at<=$cutoff; " +
+        "DELETE FROM diagrams WHERE deleted_at<=$cutoff;",
         ("$cutoff", now.ToUniversalTime().Subtract(TimeSpan.FromDays(30)).Ticks));
 
     public string AddImage(byte[] data)

@@ -19,16 +19,25 @@ public sealed partial class MainWindow
             var noteId = singlePage ? pages[0].NoteId : targetId;
             var noteName = _store.Items().FirstOrDefault(item => item.IsNote && item.Id == noteId)?.Name ?? "未分類";
             var result = xlsx
-                ? await XlsxExport.WriteAsync(path, pages, _store.GetImage, noteName: noteName)
+                ? await XlsxExport.WriteAsync(path, pages, ResolveExportImage, noteName: noteName)
                 : docx
-                ? await DocxExport.WriteAsync(path, pages, _store.GetImage, noteName: noteName)
-                : await MarkdownExport.WriteAsync(path, pages, _store.GetImage, noteName: noteName);
-            var warning = result.MissingImages.Count == 0 ? "" : $"（欠損画像{result.MissingImages.Count}件を代替画像で出力）";
+                ? await DocxExport.WriteAsync(path, pages, ResolveExportImage, noteName: noteName)
+                : await MarkdownExport.WriteAsync(path, pages, ResolveExportImage, noteName: noteName);
+            var warning = result.MissingImages.Count == 0 ? "" : $"（欠損画像／図面{result.MissingImages.Count}件を代替画像で出力）";
             if (result.D2Errors.Count > 0) warning += $"（D2描画失敗{result.D2Errors.Count}件。コード保持）";
             if (result.ErrorReports.Count > 0) warning += "（確認: " + string.Join("、", result.ErrorReports.Values) + "）";
             _saveStatus.Text = $"出力完了: {result.Pages}ページ・{result.Images}画像{warning} — {result.Directory}";
         }
         catch (Exception ex) { _saveStatus.Text = "出力失敗: " + ex.Message; }
+    }
+
+    private byte[]? ResolveExportImage(string url)
+    {
+        var workspace=_workspaceOwner ?? this;
+        if(!url.StartsWith(DiagramRenderer.UrlPrefix,StringComparison.Ordinal))return workspace._store.GetImage(url);
+        var id=DiagramRenderer.IdFromUrl(url) ?? throw new FormatException("図面参照IDが不正です。");
+        var diagram=workspace._store.GetDiagram(id) ?? throw new InvalidOperationException("図面がDBに存在しません。");
+        return DiagramRenderer.RenderPng(DiagramDocument.FromJson(diagram.Json));
     }
 
     private bool CanExportPages(bool singlePage, long? targetId)

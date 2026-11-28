@@ -14,6 +14,7 @@ public sealed record MarkdownExportResult(string Directory, int Pages, int Image
     public IReadOnlyDictionary<long, string> PageFiles { get; init; } = new Dictionary<long, string>();
     public IReadOnlyDictionary<long, string> ErrorReports { get; init; } = new Dictionary<long, string>();
     public IReadOnlyList<string> D2Errors { get; init; } = [];
+    public IReadOnlyList<string> DiagramErrors { get; init; } = [];
     public IReadOnlyList<string> MissingImages { get; init; } = [];
 }
 
@@ -46,12 +47,14 @@ public static class MarkdownExport
         var reportBodies = new Dictionary<string, string>();
         var images = new Dictionary<string, byte[]>();
         var diagramErrors = new List<string>();
+        var diagramImageErrors=new List<string>();
         var missing = new HashSet<string>(StringComparer.Ordinal);
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in pages)
         {
             var pageMissing = new HashSet<string>(StringComparer.Ordinal);
             var pageD2Errors = new List<string>();
+            var pageDiagramErrors=new List<string>();
             var sequence = 0;
             var diagramSequence = 0;
             var stem = ExportFileNames.MediaStem(item, noteName);
@@ -60,14 +63,25 @@ public static class MarkdownExport
             var mediaDirectory = pageMediaDirectories ? Path.GetFileNameWithoutExtension(fileName) : "assets";
             string Resolve(string url)
             {
-                if (!url.StartsWith("asset://", StringComparison.Ordinal)) return url;
+                var diagram=url.StartsWith(DiagramRenderer.UrlPrefix,StringComparison.Ordinal);
+                if (!diagram && !url.StartsWith("asset://", StringComparison.Ordinal)) return url;
                 sequence++;
-                var data = imageResolver(url);
+                byte[]? data;
+                try{data=imageResolver(url);}
+                catch(Exception ex) when(diagram)
+                {
+                    data=null;var error=url+": "+ex.Message;pageDiagramErrors.Add(error);diagramImageErrors.Add(error);
+                }
                 var name = $"{stem}-{sequence}.png";
                 if (data is null)
                 {
                     missing.Add(url);
-                    pageMissing.Add(url);
+                    if(diagram)
+                    {
+                        if(!pageDiagramErrors.Any(e=>e.StartsWith(url+":",StringComparison.Ordinal)))
+                        {var error=url+": 図面が見つからないか描画できません。";pageDiagramErrors.Add(error);diagramImageErrors.Add(error);}
+                    }
+                    else pageMissing.Add(url);
                     data = MissingImage();
                     name = $"{stem}-missing-{sequence}.png";
                 }
@@ -92,12 +106,13 @@ public static class MarkdownExport
             var body = Rewrite(item.Body, Resolve, renderDiagrams ? ResolveDiagram : null);
             files.Add(fileName, body);
             pageFiles.Add(item.Id, fileName);
-            if (pageMissing.Count > 0 || pageD2Errors.Count > 0)
+            if (pageMissing.Count > 0 || pageD2Errors.Count > 0 || pageDiagramErrors.Count>0)
             {
                 var reportName = Path.GetFileNameWithoutExtension(fileName) + "_error.txt";
                 var report = "対象ファイル:\n" + fileName + "\n\n";
                 if (pageMissing.Count > 0)
                     report += "次の画像はDBに存在しないため代替画像を出力しました。\n" + string.Join("\n", pageMissing) + "\n\n";
+                if(pageDiagramErrors.Count>0)report += "次のダイアグラムは生成できないため代替画像を出力しました。\n"+string.Join("\n",pageDiagramErrors)+"\n\n";
                 if (pageD2Errors.Count > 0)
                     report += "描画できないD2は原文コードを保持しました。\n" + string.Join("\n", pageD2Errors) + "\n";
                 errorReports.Add(item.Id, reportName);
@@ -110,7 +125,7 @@ public static class MarkdownExport
         output.Commit();
         return new(directory, pages.Count, images.Count)
         {
-            MissingImages = missing.ToArray(), D2Errors = diagramErrors, PageFiles = pageFiles,
+            DiagramErrors=diagramImageErrors, MissingImages = missing.ToArray(), D2Errors = diagramErrors, PageFiles = pageFiles,
             ErrorReports = errorReports
         };
     }

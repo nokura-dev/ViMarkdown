@@ -68,27 +68,45 @@ public sealed class RichSurface : Control
     public event Action<int>? PositionPicked;
     public event Action<int>? TaskToggled;
     public event Action<byte[]>? ImageCopyRequested;
+    public event Action<string>? DiagramEditRequested;
+    public event Action<int>? DiagramCreateRequested;
+    public event Action<int>? DiagramChooseRequested;
     public RichSurface()
     {
         Focusable = true;
         ClipToBounds = true;
-        var copyImage = new MenuItem { Header = "クリップボードへコピー" };
-        var imageMenu = new ContextMenu { ItemsSource = new[] { copyImage } };
+        var copyImage = new MenuItem { Header = "クリップボードへコピー", Icon = ToolbarButtons.CreateIcon("copy") };
+        var editDiagram = new MenuItem { Header = "ダイアグラムを編集", Icon = ToolbarButtons.CreateIcon("diagram"), IsVisible = false };
+        var chooseDiagram = new MenuItem { Header = "ダイアグラム", Icon = ToolbarButtons.CreateIcon("diagram") };
+        var contextOffset=0;
+        chooseDiagram.ItemsSource = DiagramPicker.CreateMenuItems(
+            () => DiagramCreateRequested?.Invoke(contextOffset),
+            () => DiagramChooseRequested?.Invoke(contextOffset));
+        string? contextDiagram = null;
+        var diagramSeparator = new Separator();
+        var imageMenu = new EditorContextMenu { ItemsSource = new Control[] { copyImage, diagramSeparator, editDiagram, chooseDiagram } };
+        editDiagram.Click += (_, _) => { if (contextDiagram is { } id) DiagramEditRequested?.Invoke(id); };
         byte[]? contextImage = null;
         copyImage.Click += (_, _) =>
         {
             if (contextImage is { } data) ImageCopyRequested?.Invoke(data);
         };
-        imageMenu.Closed += (_, _) => contextImage = null;
+        imageMenu.Closed += (_, _) => { contextImage = null; contextDiagram = null; };
         ContextRequested += (_, e) =>
         {
             if (IsPresentation) { e.Handled = true; return; }
-            if (!e.TryGetPosition(this, out var position)) return;
+            if (!e.TryGetPosition(this, out var position)) position=CaretBounds.Center;
             var point = new Point(position.X - ContentOrigin.X, position.Y - ContentOrigin.Y);
-            var image = EnsureLayout(Bounds.Width).ImageAt(point);
+            var layout=EnsureLayout(Bounds.Width);
+            contextOffset=layout.HitTest(point);
+            var image = layout.ImageAt(point);
             contextImage = image?.D2Code is { } code ? _diagrams.GetValueOrDefault(code)?.Png
                 : image?.ImageUrl is { } url ? ImageResolver?.Invoke(url) : null;
-            if (contextImage is null) return;
+            contextDiagram = DiagramRenderer.IdFromUrl(image?.ImageUrl);
+            editDiagram.IsVisible = contextDiagram is not null;
+            chooseDiagram.IsVisible = contextDiagram is null;
+            diagramSeparator.IsVisible = copyImage.IsVisible = image is not null;
+            copyImage.IsEnabled = contextImage is not null;
             imageMenu.Open(this);
             e.Handled = true;
         };
@@ -114,6 +132,13 @@ public sealed class RichSurface : Control
         SelectionRanges = null;
         Anchor = null;
         Caret = 0;
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    public void InvalidateImages()
+    {
+        ResetLayout();
         InvalidateMeasure();
         InvalidateVisual();
     }

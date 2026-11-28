@@ -67,6 +67,8 @@ public static class Projection
                             strike || emphasis.DelimiterChar == '~', linkUrl);
                         break;
                     case LinkInline link when link.IsImage:
+                        // An optional Markdown title (including a diagram memo) is source-only.
+                        // Resolve the URL alone; never display or synchronize link.Title.
                         output.Add(new("[画像]", link.Span.Start, link.Span.End + 1, size, ImageUrl: link.Url ?? ""));
                         break;
                     case TaskList task:
