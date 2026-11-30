@@ -60,6 +60,18 @@ internal static class MediaChecks
         byte[] png;
         using (var bitmap = new RenderTargetBitmap(new PixelSize(32, 24)))
         using (var stream = new MemoryStream()) { bitmap.Save(stream); png = stream.ToArray(); }
+        const string image = "![画像](asset://test)";
+        const double lineHeight = 40;
+        using var textOnly = new RichTextLayout(Projection.Build("後文"), 400, lineHeight: lineHeight);
+        foreach (var separator in new[] { "\n", "\n\n" })
+        {
+            var page = image + separator + "後文";
+            using var imageLayout = new RichTextLayout(Projection.Build(page), 400, _ => png, lineHeight: lineHeight);
+            var imageBottom = imageLayout.ResizableImages().Single().Bounds.Bottom;
+            var followingLineTop = imageLayout.CaretBounds(image.Length + separator.Length).Y - textOnly.CaretBounds(0).Y;
+            check(Math.Abs(followingLineTop - imageBottom - (separator.Length - 1) * lineHeight) < .01,
+                "通常画像の下に追加余白を設けず、原文の空行だけを表示");
+        }
         CheckClipboardImage(check, png);
         try
         {

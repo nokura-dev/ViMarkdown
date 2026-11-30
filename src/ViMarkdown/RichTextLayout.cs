@@ -47,7 +47,7 @@ public sealed partial class RichTextLayout : IDisposable
         var objectLineHeight = bodyLine.TextLines[0].Height;
         var text = new StringBuilder();
         var styles = new List<ValueSpan<TextRunProperties>>();
-        var exactHeightBlocks = new List<(int Offset, int Length, double Height, bool TrimFollowingGap)>();
+        var exactHeightBlocks = new List<(int UnitIndex, double Height, int FollowingLinesToTrim)>();
         DisplayUnit? previousStyle = null;
         var styleStart = 0;
         void FinishStyle()
@@ -74,11 +74,11 @@ public sealed partial class RichTextLayout : IDisposable
                 if (text.Length > 0 && text[^1] != '\n') text.Append('\n');
                 var (obj, objectLines) = CreateObjectLayout(unit, text.Length, objectLineHeight, imageResolver, lineHeight, d2Resolver);
                 if (obj.Error is not null)
-                    exactHeightBlocks.Add((text.Length, objectLines, obj.Height, !obj.Pending));
-                else if (unit.D2Code is not null && obj.Image is not null)
-                    // Match D2 images to their displayed height without bottom
-                    // padding or rounding up to a whole text line.
-                    exactHeightBlocks.Add((text.Length, objectLines, obj.Height, false));
+                    exactHeightBlocks.Add((_mapping.Count, obj.Height, obj.Pending ? 0 : int.MaxValue));
+                else if (obj.Image is not null)
+                    // A Markdown image can be followed by a newline that the
+                    // image's reserved lines already provide. D2 has its own terminator.
+                    exactHeightBlocks.Add((_mapping.Count, obj.Height, unit.ImageUrl is not null ? 1 : 0));
                 _objects.Add(obj);
                 unit = unit with { Text = new string('\n', objectLines), Size = Typography.Body, Bold = false, Italic = false, Code = false };
             }
@@ -102,26 +102,28 @@ public sealed partial class RichTextLayout : IDisposable
         _lineHeights = lines.Select(line => line.Height).ToArray();
         foreach (var block in exactHeightBlocks)
         {
-            var first = Layout.GetLineIndexFromCharacterIndex(block.Offset, false);
-            var last = Layout.GetLineIndexFromCharacterIndex(block.Offset + block.Length - 1, false);
+            var mapping = _mapping[block.UnitIndex];
+            var next = mapping.Start + mapping.Length;
+            var first = Layout.GetLineIndexFromCharacterIndex(mapping.Start, false);
+            var last = Layout.GetLineIndexFromCharacterIndex(next - 1, false);
             var actualHeight = _lineHeights.Skip(first).Take(last - first + 1).Sum();
             // Empty TextLayout lines can inherit adjacent run metrics. Normalize
             // the actual reserved lines, rather than assuming body-sized lines.
             for (var index = first; index <= last; index++)
                 _lineHeights[index] *= block.Height / actualHeight;
-            if (!block.TrimFollowingGap) continue;
-            // Projection emits a block terminator and a collapsed source gap.
-            // The diagnostic already owns its one-line bottom margin. Keep the
-            // source mappings for editing, without reserving those lines twice.
-            var next = block.Offset + block.Length;
-            foreach (var item in _mapping.Where(m => m.Start >= next))
+            // Keep source mappings for line breaks already accounted for by the object.
+            var linesToTrim = block.FollowingLinesToTrim;
+            for (var unitIndex = block.UnitIndex + 1; unitIndex < _mapping.Count && linesToTrim > 0; unitIndex++)
             {
+                var item = _mapping[unitIndex];
                 if (item.Start != next || item.Length == 0 || item.Unit.D2Code is not null ||
                     item.Unit.ImageUrl is not null || item.Unit.Table is not null || item.Unit.Rule ||
                     !item.Unit.Text.All(c => c is '\r' or '\n')) break;
                 var gapFirst = Layout.GetLineIndexFromCharacterIndex(item.Start, false);
                 var gapLast = Layout.GetLineIndexFromCharacterIndex(item.Start + item.Length - 1, false);
-                for (var index = gapFirst; index <= gapLast; index++) _lineHeights[index] = 0;
+                var lineCount = Math.Min(linesToTrim, gapLast - gapFirst + 1);
+                for (var index = gapFirst; index < gapFirst + lineCount; index++) _lineHeights[index] = 0;
+                linesToTrim -= lineCount;
                 next += item.Length;
             }
         }

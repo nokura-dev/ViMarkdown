@@ -7,7 +7,7 @@ namespace ViMarkdown;
 
 public sealed partial class RichTextLayout
 {
-    // Measure an atomic object and reserve its display lines. Diagnostics and D2
+    // Measure an atomic object and reserve its display lines. Diagnostics and
     // images retain their exact height; other objects occupy whole body lines.
     private (ObjectLayout Layout, int Lines) CreateObjectLayout(DisplayUnit unit, int offset, double objectLineHeight,
         Func<string, byte[]?>? imageResolver, double lineHeight, Func<string, D2Result?>? d2Resolver)
@@ -50,7 +50,7 @@ public sealed partial class RichTextLayout
                         var width = Math.Clamp(temporaryWidth, 1, Math.Max(1, _width - ImageLeftPadding));
                         imageSize = new Size(width, width * bitmap.PixelSize.Height / bitmap.PixelSize.Width);
                     }
-                    height = imageSize.Height + (unit.D2Code is null ? 12 : 0);
+                    height = imageSize.Height;
                 }
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { }
@@ -62,7 +62,7 @@ public sealed partial class RichTextLayout
             height = label.Height + objectLineHeight;
         }
         var objectLines = (int)Math.Ceiling(height / objectLineHeight);
-        if (error is null && !(unit.D2Code is not null && bitmap is not null))
+        if (error is null && bitmap is null)
             height = objectLines * objectLineHeight;
         return (new(unit, offset, height, bitmap, imageSize, cells, error, pending), objectLines);
     }

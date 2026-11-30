@@ -167,8 +167,9 @@ public sealed partial class RichTextLayout
         // range. Walk past lines that hit the same source position.
         for (var targetIndex = currentIndex + step; targetIndex >= 0 && targetIndex < lines.Count; targetIndex += step)
         {
-            var top = _lineTops[targetIndex];
-            var target = HitTest(new Point(caret.X, top + lines[targetIndex].Height / 2));
+            var height = _lineHeights[targetIndex];
+            if (height <= 0) continue;
+            var target = HitTest(new Point(caret.X, _lineTops[targetIndex] + height / 2));
             // Enter a table at its first cell, independently of the incoming column.
             var table = _objects.FirstOrDefault(o => o.Unit.Table is not null &&
                 target >= o.Unit.Start && target < o.Unit.End);

@@ -46,12 +46,12 @@
 
 GitHubでの配布先は `https://github.com/nokura-dev/ViMarkdown` です。各GitブランチでビルドしたZIPを、そのブランチの `macos/`・`windows/` 直下へ配置します。各パッケージの検証状況は[公開パッケージの検証状況](#公開パッケージの検証状況)を参照してください。GitHub上で対象のZIPを開き、ダウンロードして展開してください。
 
-このdevelopブランチでは、簡易ダイアグラムエディタを搭載した **1.3.0-dev.1** を開発しています。作図と本文への参照挿入の手順は[ダイアグラム編集](#ダイアグラム編集)を参照してください。正式版1.2.0は[mainブランチ](https://github.com/nokura-dev/ViMarkdown/tree/main)から取得できます。
+このdevelopブランチでは **1.3.0-dev.2** を開発しています。この版ではノーマルモードとビジュアルモードで通常画像の下に追加される余白を取り除きました。作図と本文への参照挿入の手順は[ダイアグラム編集](#ダイアグラム編集)を参照してください。正式版1.2.0は[mainブランチ](https://github.com/nokura-dev/ViMarkdown/tree/main)から取得できます。
 
 | 開発版の対象 | ダウンロード |
 |---|---|
-| Apple Silicon搭載Mac | [ViMarkdown-1.3.0-dev.1-osx-arm64.zip](macos/ViMarkdown-1.3.0-dev.1-osx-arm64.zip) |
-| Windows x64 | [ViMarkdown-1.3.0-dev.1-win-x64.zip](windows/ViMarkdown-1.3.0-dev.1-win-x64.zip) |
+| Apple Silicon搭載Mac | [ViMarkdown-1.3.0-dev.2-osx-arm64.zip](macos/ViMarkdown-1.3.0-dev.2-osx-arm64.zip) |
+| Windows x64 | [ViMarkdown-1.3.0-dev.2-win-x64.zip](windows/ViMarkdown-1.3.0-dev.2-win-x64.zip) |
 
 以下はmainの正式版1.2.0へのダウンロードリンクです。
 
@@ -77,7 +77,7 @@ dotnet restore src/ViMarkdown --packages .nuget/packages
 dotnet run --project src/ViMarkdown --no-restore
 ```
 
-Windows・macOS共通のコマンドです。初回の復元にはNuGetへの接続が必要です。このブランチのVersionは1.3.0-dev.1です。D2は起動前に対象OS用CLIを準備してください。
+Windows・macOS共通のコマンドです。初回の復元にはNuGetへの接続が必要です。このブランチのVersionは1.3.0-dev.2です。D2は起動前に対象OS用CLIを準備してください。
 
 ## 最初のページを書く
 
@@ -738,7 +738,9 @@ ViMarkdown/                      # 公開用リポジトリのルート
 
 ### 公開パッケージの検証状況
 
-開発版1.3.0-dev.1はmacOS ARM64・Windows x64の両ZIPで整合性・チェックサム・同梱内容を確認しました。macOS版はアドホック署名付きです。Windows版はmacOSでクロスビルドし、本文右クリックメニューの余白が解消したことを利用者が確認しました。公開ZIPにはビルド時点のREADMEが入っています。最新の操作説明はこのページを参照してください。
+開発版1.3.0-dev.2のビルドと確認の記録は、[macOS ARM64](macos/BUILD-INFO.txt)と[Windows x64](windows/BUILD-INFO.txt)のビルド情報を参照してください。公開ZIPにはビルド時点のREADMEが入っています。最新の操作説明はこのページを参照してください。
+
+開発版1.3.0-dev.1では、Windowsの本文右クリックメニューの余白が解消したことを利用者が確認しました。
 
 2026年11月28日にmainへ掲載した対象は、正式版1.2.0のmacOS ARM64・Windows x64自己完結型パッケージです。リリース前に `--all --d2` で全35スイート・2,704チェックの成功を確認しました。
 
