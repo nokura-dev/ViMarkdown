@@ -21,13 +21,7 @@ public sealed partial class DiagramEditorWindow
     private Control BuildPalette()
     {
         ConfigurePaletteDrop();
-        var categories = DiagramShapeLibrary.Palette.GroupBy(shape => shape.Category switch
-        {
-            "基本" => "基本図形",
-            "フロー" => "フローチャート",
-            "システム" => "システム構成",
-            _ => "コンテナ/スイムレーン"
-        });
+        var categories = PaletteCategories();
         var panel = new StackPanel { Spacing = 2, Margin = new Thickness(4) };
         foreach (var category in categories)
         {
@@ -39,6 +33,15 @@ public sealed partial class DiagramEditorWindow
         var scroll = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         return Frame(scroll, Brushes.White, new Thickness(0, 0, 1, 0));
     }
+
+    private static IEnumerable<IGrouping<string, DiagramShapeDefinition>> PaletteCategories() =>
+        DiagramShapeLibrary.Palette.GroupBy(shape => shape.Category switch
+        {
+            "基本" => "基本図形",
+            "フロー" => "フローチャート",
+            "システム" => "システム構成",
+            _ => "コンテナ/スイムレーン"
+        });
 
     private Button BuildPaletteButton(DiagramShapeDefinition definition)
     {

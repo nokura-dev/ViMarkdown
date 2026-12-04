@@ -52,6 +52,13 @@ public sealed partial class DiagramEditorWindow
                 _canvas.Focus();
                 return;
             }
+            if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0 &&
+                !IsDialogActive && !IsPaletteDragActive)
+            {
+                _canvas.SetZoom(1);
+                e.Handled = true;
+                return;
+            }
             if(!(e.KeyModifiers==KeyModifiers.Control ||
                 OperatingSystem.IsMacOS() && e.KeyModifiers==KeyModifiers.Meta)) return;
             if(e.Key==Key.I)
@@ -69,9 +76,12 @@ public sealed partial class DiagramEditorWindow
                 if(!IsDialogActive && !IsPaletteDragActive) Close();
             }
         },RoutingStrategies.Tunnel);
+        var changeShape = new MenuItem { Header = "図形変更", Icon = ToolbarButtons.CreateIcon("change-shape") };
         var menu=new ContextMenu();
+        menu.Opening += (_, _) => PopulateShapeChangeMenu(changeShape);
         menu.ItemsSource=new MenuItem[]
         {
+            changeShape,
             new() {Header="グループ",Icon=ToolbarButtons.CreateIcon("group"),ItemsSource=new[]
             {
                 CommandItem("グループ化",_canvas.GroupSelected,()=>_canvas.SelectedShapes.Count>=2),
@@ -111,6 +121,24 @@ public sealed partial class DiagramEditorWindow
             e.Handled=true;
         },RoutingStrategies.Bubble);
     }
+    private void PopulateShapeChangeMenu(MenuItem menu)
+    {
+        var shape = _canvas.ContextShape;
+        menu.IsVisible = shape is not null && DiagramShapeLibrary.Find(shape.Kind) is not null;
+        if (!menu.IsVisible || shape is null) return;
+
+        menu.ItemsSource = PaletteCategories().Select(category => new MenuItem
+        {
+            Header = category.Key,
+            ItemsSource = category.Select(definition =>
+            {
+                var item = new MenuItem { Header = definition.Name, IsEnabled = definition.Kind != shape.Kind };
+                item.Click += (_, _) => _canvas.ChangeShapeKind(shape.Id, definition.Kind);
+                return item;
+            }).ToArray()
+        }).ToArray();
+    }
+
     private async Task CopyShapesAsync(bool cut)
     {
         if(_clipboardBusy) return;

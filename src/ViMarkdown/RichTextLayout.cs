@@ -58,8 +58,9 @@ public sealed partial class RichTextLayout : IDisposable
                 previousStyle.Bold ? FontWeight.Bold : FontWeight.Normal);
             styles.Add(new ValueSpan<TextRunProperties>(styleStart, text.Length - styleStart,
                 new GenericTextRunProperties(typeface, previousStyle.Size,
-                    baselineAlignment: previousStyle.TaskOffset.HasValue ? BaselineAlignment.Center : BaselineAlignment.Baseline,
-                    foregroundBrush: previousStyle.LinkUrl is not null ? WorkspaceColors.Accent : previousStyle.Code ? WorkspaceColors.Code : WorkspaceColors.Text,
+                    // Keep the checkbox advance and source mapping. Draw its outline centered on the line.
+                    foregroundBrush: previousStyle.TaskOffset.HasValue ? Brushes.Transparent
+                        : previousStyle.LinkUrl is not null ? WorkspaceColors.Accent : previousStyle.Code ? WorkspaceColors.Code : WorkspaceColors.Text,
                     textDecorations: previousStyle.Strike && previousStyle.LinkUrl is not null
                         ? new TextDecorationCollection { TextDecorations.Strikethrough[0], TextDecorations.Underline[0] }
                         : previousStyle.Strike ? TextDecorations.Strikethrough
@@ -146,6 +147,7 @@ public sealed partial class RichTextLayout : IDisposable
         Height = top + shift;
         foreach (var obj in _objects)
             obj.Top = _lineTops[DisplayLine(obj.Offset)];
+        _codeBlockBackgrounds = MeasureCodeBlockBackgrounds();
         FirstLineInkInset = TextInkAlignment.Inset(Layout.TextLines[0], Text);
     }
 

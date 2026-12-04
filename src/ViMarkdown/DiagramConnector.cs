@@ -15,7 +15,9 @@ public sealed class DiagramEndpoint
     public string Port { get; set; } = "auto";
     public double X { get; set; }
     public double Y { get; set; }
-    [JsonIgnore] public bool IsValid => Port is "auto" or "top" or "right" or "bottom" or "left" &&
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DiagramPoint? AutoDirection { get; set; }
+    [JsonIgnore] public bool IsValid => (AutoDirection is null or { IsValid: true }) && (Port == "auto" || DiagramPorts.Find(Port) is not null) &&
         double.IsFinite(X) && double.IsFinite(Y) && Math.Abs(X)<=110000 && Math.Abs(Y)<=110000;
 }
 public sealed class DiagramConnector
@@ -32,8 +34,27 @@ public sealed class DiagramConnector
     public string Text { get; set; } = "";
     // Fallback for older JSON without a fontSize. The canvas sets the default for new connectors.
     public double FontSize { get; set; } = 10;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BendPosition { get; set; }
     public List<DiagramPoint> Waypoints { get; set; } = [];
     [JsonExtensionData] public Dictionary<string,JsonElement>? AdditionalProperties { get; set; }
+    internal void Reconnect(DiagramEndpoint endpoint, bool start, DiagramConnector? original = null)
+    {
+        original ??= this;
+        var previous = start ? original.Start : original.End;
+        var sameAttachment = endpoint.ShapeId == previous.ShapeId && endpoint.Port == previous.Port;
+        // A port change can put the old bends behind the new connection point.
+        Waypoints = sameAttachment ? original.Waypoints : [];
+        BendPosition = sameAttachment ? original.BendPosition : null;
+        if (sameAttachment && endpoint.ShapeId is not null)
+            endpoint = previous;
+
+        if (start)
+            Start = endpoint;
+        else
+            End = endpoint;
+    }
+
     public bool IsValid(ISet<string> shapes) => !string.IsNullOrWhiteSpace(Id) && Kind is "straight" or "orthogonal" &&
         Start is {IsValid:true} && End is {IsValid:true} &&
         (Start.ShapeId is null || shapes.Contains(Start.ShapeId)) && (End.ShapeId is null || shapes.Contains(End.ShapeId)) &&
@@ -42,5 +63,6 @@ public sealed class DiagramConnector
         Color is {Length:7} && Color[0]=='#' && Color.Skip(1).All(Uri.IsHexDigit) &&
         double.IsFinite(Width) && Width is >= .5 and <= 20 && LineStyle is "solid" or "dash" or "dot" &&
         Text is not null && Text.Length<=10000 && double.IsFinite(FontSize) && FontSize is >=6 and <=200 &&
+        (BendPosition is null or > 0 and < 1) &&
         Waypoints is not null && Waypoints.Count<=128 && Waypoints.All(p=>p is {IsValid:true});
 }

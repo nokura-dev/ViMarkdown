@@ -27,6 +27,14 @@ public sealed partial class DiagramEditorWindow
         save.Click += (_, _) => SaveFromCommand();
         var addText = ToolbarButtons.Create("text", "テキスト追加", "テキスト追加");
         addText.Click += (_, _) => _canvas.AddShape("text");
+        var autoConnect = new CheckBox
+        {
+            Content = "自動接続",
+            IsChecked = _canvas.AutoConnect,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTip.SetTip(autoConnect, "固定接続点から離れた図形内でも、接続線の端点を図形につなぐ");
+        autoConnect.IsCheckedChanged += (_, _) => _canvas.AutoConnect = autoConnect.IsChecked == true;
         ToolTip.SetTip(_name, "図面名");
         var tools = new StackPanel
         {
@@ -46,7 +54,7 @@ public sealed partial class DiagramEditorWindow
                 ToolButton("normal", "選択・移動", "選択・移動", connectionMode: false),
                 ToolButton("connect", "接続線", OperatingSystem.IsMacOS()
                     ? "接続線（Ctrl+I / ⌘I、Escで選択・移動へ）" : "接続線（Ctrl+I、Escで選択・移動へ）", connectionMode: true),
-                addText
+                autoConnect, addText
             }
         };
         var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(8, 5) };
@@ -138,7 +146,7 @@ public sealed partial class DiagramEditorWindow
         var zoomValues = new[] { "25%", "50%", "75%", "100%", "125%", "150%", "200%", "400%" };
         var zoom = new ComboBox
         {
-            ItemsSource = zoomValues, SelectedIndex = 3, Width = 62, MinWidth = 62, MinHeight = 0, Height = 18,
+            ItemsSource = zoomValues, Width = 62, MinWidth = 62, MinHeight = 0, Height = 18,
             Padding = new Thickness(2, 0), Background = WorkspaceColors.Chrome,
             BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
@@ -155,7 +163,7 @@ public sealed partial class DiagramEditorWindow
             if (!updatingZoom && zoom.SelectedItem is string value)
                 _canvas.SetZoom(double.Parse(value.TrimEnd('%'), CultureInfo.InvariantCulture) / 100);
         };
-        _canvas.ViewChanged += () =>
+        void RefreshZoom()
         {
             updatingZoom = true;
             try
@@ -165,7 +173,9 @@ public sealed partial class DiagramEditorWindow
                 zoom.PlaceholderText = label;
             }
             finally { updatingZoom = false; }
-        };
+        }
+        _canvas.ViewChanged += RefreshZoom;
+        RefreshZoom();
         return zoom;
     }
 

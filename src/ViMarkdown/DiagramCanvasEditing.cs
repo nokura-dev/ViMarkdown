@@ -63,6 +63,10 @@ internal sealed partial class DiagramCanvas
     public string? CopySelection()
     {
         if(_selected.Count==0)return null;
+        return CreateSelectionCopy().ToJson();
+    }
+    private DiagramDocument CreateSelectionCopy(bool preserveDetachedRoutes = false)
+    {
         var ids=EffectiveIds();
         var copy=new DiagramDocument {Shapes=OperationShapes.Select(Clone).ToList()};
         foreach(var s in copy.Shapes)
@@ -74,12 +78,49 @@ internal sealed partial class DiagramCanvas
         foreach(var line in Document.Connectors.Where(c=>ids.Contains(c.Id) || c.Start.ShapeId is {} a && c.End.ShapeId is {} b && ids.Contains(a) && ids.Contains(b)))
         {
             var c=CloneConnector(line);var(a,b)=DiagramConnectorGeometry.Endpoints(Document,c);
-            if(c.Start.ShapeId is {} sa && !ids.Contains(sa))c.Start=new(){X=a.X,Y=a.Y};
-            if(c.End.ShapeId is {} sb && !ids.Contains(sb))c.End=new(){X=b.X,Y=b.Y};
+            var retainStart = c.Start.ShapeId is {} sa && ids.Contains(sa);
+            var retainEnd = c.End.ShapeId is {} sb && ids.Contains(sb);
+            if (preserveDetachedRoutes && !retainStart && !retainEnd)
+                DetachConnectorRoute(c);
+            else
+            {
+                if (!retainStart) c.Start = new(){X=a.X,Y=a.Y};
+                if (!retainEnd) c.End = new(){X=b.X,Y=b.Y};
+            }
             copy.Connectors.Add(c);
         }
-        return copy.ToJson();
+        return copy;
     }
+    public void ChangeShapeKind(string id, string kind)
+    {
+        var shape = Document.Shapes.FirstOrDefault(s => s.Id == id);
+        if (shape is null || shape.Kind == kind || DiagramShapeLibrary.Find(shape.Kind) is null ||
+            DiagramShapeLibrary.Find(kind) is null) return;
+
+        foreach (var connector in Document.Connectors)
+            DiagramConnectorGeometry.DetachFromShape(Document, connector, shape.Id);
+
+        shape.Kind = kind;
+        if (DiagramStructure.IsContainer(shape))
+        {
+            if (kind == "container")
+                foreach (var child in Document.Shapes.Where(s => s.ParentId == id))
+                    child.LaneIndex = 0;
+            NormalizeStructureGrid(shape);
+        }
+        else
+        {
+            shape.Collapsed = false;
+            foreach (var child in Document.Shapes.Where(s => s.ParentId == id))
+            {
+                child.ParentId = shape.ParentId;
+                child.LaneIndex = shape.LaneIndex;
+            }
+        }
+        Commit();
+        NotifySelection();
+    }
+
     public void DeleteIds(IEnumerable<string> ids)
     {
         var set=DiagramStructure.Closure(Document,ids).Select(s=>s.Id).Concat(ids).ToHashSet();DetachDeletedShapes(set);
@@ -97,6 +138,11 @@ internal sealed partial class DiagramCanvas
         if(Document.Shapes.Count+source.Shapes.Count>1000 || Document.Connectors.Count+source.Connectors.Count>1000) throw new InvalidOperationException("図形は1000個まで配置できます。");
         _pasteCount=json==_lastPaste ? _pasteCount%20+1 : 1; _lastPaste=json;
         var dx=24*_pasteCount;var dy=dx;
+        InsertContents(source, dx, dy);
+        Commit(); NotifySelection();
+    }
+    private void InsertContents(DiagramDocument source, double dx, double dy)
+    {
         source.ReassignIds();
         foreach(var asset in source.Assets)Document.Assets[asset.Key]=asset.Value;
         _selected.Clear();
@@ -112,7 +158,6 @@ internal sealed partial class DiagramCanvas
             foreach(var p in c.Waypoints){p.X=Math.Clamp(p.X+dx,-110000,110000);p.Y=Math.Clamp(p.Y+dy,-110000,110000);}
             Document.Connectors.Add(c);_selected.Add(c.Id);
         }
-        Commit(); NotifySelection();
     }
     public void Align(string mode)
     {

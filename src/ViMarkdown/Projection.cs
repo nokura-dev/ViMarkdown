@@ -17,14 +17,14 @@ public static class Projection
     {
         var output = new List<DisplayUnit>();
         void Add(string text, int start, double size = Typography.Body, bool bold = false,
-            bool italic = false, bool code = false)
+            bool italic = false, bool code = false, int? codeBlockStart = null)
         {
             var indices = StringInfo.ParseCombiningCharacters(text);
             for (var i = 0; i < indices.Length; i++)
             {
                 var end = i + 1 < indices.Length ? indices[i + 1] : text.Length;
                 output.Add(new(text[indices[i]..end], Math.Clamp(start + indices[i], 0, source.Length),
-                    Math.Clamp(start + end, 0, source.Length), size, bold, italic, code));
+                    Math.Clamp(start + end, 0, source.Length), size, bold, italic, code, CodeBlockStart: codeBlockStart));
             }
         }
         void Inline(ContainerInline container, double size, bool bold = false, bool italic = false, bool strike = false, string? linkUrl = null)
@@ -75,7 +75,7 @@ public static class Projection
                         var taskStart = source.IndexOf('[', Math.Clamp(task.Span.Start, 0, source.Length));
                         if (taskStart < 0) taskStart = task.Span.Start;
                         output.Add(new(task.Checked ? "☑" : "☐", taskStart, Math.Min(source.Length, taskStart + 3),
-                            Math.Max(size, Typography.Checkbox), TaskOffset: taskStart));
+                            Typography.Checkbox, TaskOffset: taskStart));
                         break;
                     case LinkInline link:
                         Inline(link, size, bold, italic, strike, link.Url);
@@ -90,7 +90,11 @@ public static class Projection
                 }
             }
             for (var i = firstUnit; i < output.Count; i++)
+            {
+                if (i > firstUnit && output[i - 1].TaskOffset.HasValue && output[i].Text == " ")
+                    output[i] = output[i] with { Size = Typography.CheckboxSeparator };
                 output[i] = output[i] with { Strike = output[i].Strike || strike, LinkUrl = output[i].LinkUrl ?? linkUrl };
+            }
         }
         // List container spans can include trailing blank lines. Measure the
         // source gap from the final content block so those lines are not lost.
@@ -223,17 +227,28 @@ public static class Projection
                     for (var i = 0; i < code.Lines.Count; i++)
                     {
                         var line = code.Lines.Lines[i];
-                        Add(line.Slice.ToString(), line.Slice.Start, Typography.Code, code: true);
-                        Add("\n", Math.Min(source.Length, line.Slice.End + 1));
+                        Add(line.Slice.ToString(), line.Slice.Start, Typography.Code, code: true, codeBlockStart: code.Span.Start);
+                        Add("\n", Math.Min(source.Length, line.Slice.End + 1), codeBlockStart: code.Span.Start);
                     }
                 }
                 else if (block is ListBlock listBlock) Blocks(listBlock, prefix);
                 else if (block is ListItemBlock item)
                 {
-                    var marker = blocks is ListBlock { IsOrdered: true } ? $"{listIndex++}. " : "• ";
+                    var marker = blocks is ListBlock { IsOrdered: true } ? $"{listIndex++}. "
+                        : item.FirstOrDefault() is ParagraphBlock { Inline.FirstChild: TaskList } ? "" : "• ";
                     Blocks(item, prefix + "    ");
-                    var first = output.FindIndex(contentStart, u => u.Text.Trim().Length > 0);
-                    if (first >= 0)
+                    if (marker.Length == 0)
+                    {
+                        var task = output.FindIndex(contentStart, unit => unit.TaskOffset.HasValue);
+                        if (task >= 0)
+                        {
+                            var taskStart = output[task].Start;
+                            output.RemoveRange(contentStart, task - contentStart);
+                            if (prefix.Length > 0)
+                                output.InsertRange(contentStart, PrefixUnits(prefix, taskStart));
+                        }
+                    }
+                    else if (output.FindIndex(contentStart, u => u.Text.Trim().Length > 0) >= 0)
                     {
                         // Replace the first continuation indent with the item marker.
                         if (output[contentStart].Text == prefix + "    ") output.RemoveAt(contentStart);

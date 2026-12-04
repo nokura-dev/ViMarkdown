@@ -29,9 +29,10 @@ internal static class DiagramInteraction
         command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         DiagramTestSession.Pump();
     }
-    public static void Drag(DiagramEditorWindow editor,Point from,Point to,RawInputModifiers modifiers=RawInputModifiers.None)
+    public static void Drag(DiagramEditorWindow editor,Point from,Point to,RawInputModifiers modifiers=RawInputModifiers.None,
+        RawInputModifiers? pressModifiers=null)
     {
         var canvas=Canvas(editor);var a=canvas.TranslatePoint(from,editor)!.Value;var b=canvas.TranslatePoint(to,editor)!.Value;
-        editor.MouseDown(a,MouseButton.Left,modifiers);editor.MouseMove(b,modifiers|RawInputModifiers.LeftMouseButton);editor.MouseUp(b,MouseButton.Left,modifiers);DiagramTestSession.Pump();
+        editor.MouseDown(a,MouseButton.Left,pressModifiers ?? modifiers);editor.MouseMove(b,modifiers|RawInputModifiers.LeftMouseButton);editor.MouseUp(b,MouseButton.Left,modifiers);DiagramTestSession.Pump();
     }
 }

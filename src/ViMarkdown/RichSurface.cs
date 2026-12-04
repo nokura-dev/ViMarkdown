@@ -61,6 +61,18 @@ public sealed class RichSurface : Control
     private static readonly Cursor ImageResizeCursor = new(StandardCursorType.BottomRightCorner);
     public Func<string, byte[]?>? ImageResolver { get; set; }
     public bool IsPresentation { get; set; }
+    private double _presentationScale = 1;
+    internal double PresentationScale
+    {
+        get => _presentationScale;
+        set
+        {
+            if (_presentationScale == value) return;
+            _presentationScale = value;
+            InvalidateMeasure();
+            InvalidateVisual();
+        }
+    }
     public int Caret { get; set; }
     public int? Anchor { get; set; }
     public IReadOnlyList<(int Start, int End)> SearchRanges { get; set; } = [];
@@ -197,19 +209,24 @@ public sealed class RichSurface : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 900;
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width / PresentationScale : 900;
         var layout = EnsureLayout(width);
-        return new Size(width, layout.Height + ContentOrigin.Y + ContentPadding.Bottom);
+        return new Size(width * PresentationScale,
+            (layout.Height + ContentOrigin.Y + ContentPadding.Bottom) * PresentationScale);
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var layout = EnsureLayout(Bounds.Width);
-        var viewport = (_viewport ?? new Rect(Bounds.Size))
-            .Translate(new Vector(-ContentOrigin.X, -ContentOrigin.Y));
+        var scale = PresentationScale;
+        var layout = EnsureLayout(Bounds.Width / scale);
+        var origin = ContentOrigin;
+        // The scroll viewport is scaled, while line and table positions are in layout coordinates.
+        var visible = _viewport ?? new Rect(Bounds.Size);
+        var viewport = new Rect(visible.X / scale - origin.X, visible.Y / scale - origin.Y,
+            visible.Width / scale, visible.Height / scale);
         context.FillRectangle(BackgroundBrush, new Rect(Bounds.Size));
-        using (context.PushTransform(Matrix.CreateTranslation(ContentOrigin.X, ContentOrigin.Y)))
+        using (context.PushTransform(Matrix.CreateTranslation(origin.X, origin.Y) * Matrix.CreateScale(scale, scale)))
         {
             layout.DrawBackground(context, viewport);
             foreach (var range in IsPresentation ? Array.Empty<(int Start, int End)>() : SearchRanges)
@@ -314,8 +331,15 @@ public sealed class RichSurface : Control
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed) return;
         Focus();
         var p = e.GetPosition(this);
-        var point = new Point(p.X - ContentOrigin.X, p.Y - ContentOrigin.Y);
-        var layout = EnsureLayout(Bounds.Width);
+        var layout = EnsureLayout(Bounds.Width / PresentationScale);
+        var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
+        if (!IsPresentation && e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+            DiagramRenderer.IdFromUrl(layout.ImageAt(point)?.ImageUrl) is { } diagramId)
+        {
+            e.Handled = true;
+            DiagramEditRequested?.Invoke(diagramId);
+            return;
+        }
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             foreach (var image in layout.ResizableImages())
@@ -370,8 +394,8 @@ public sealed class RichSurface : Control
             var delta = e.GetPosition(this) - drag.PointerStart;
             var ratio = drag.Bounds.Height / drag.Bounds.Width;
             // Project both pointer axes onto the image diagonal to keep its aspect ratio.
-            var width = drag.Bounds.Width + (delta.X + ratio * delta.Y) / (1 + ratio * ratio);
-            var maximum = Math.Max(1, Bounds.Width - ContentPadding.Left - ContentPadding.Right - drag.Bounds.Left);
+            var width = drag.Bounds.Width + (delta.X + ratio * delta.Y) / ((1 + ratio * ratio) * PresentationScale);
+            var maximum = Math.Max(1, Bounds.Width / PresentationScale - ContentPadding.Left - ContentPadding.Right - drag.Bounds.Left);
             _imageWidths[drag.Offset] = Math.Clamp(width, Math.Min(32, maximum), maximum);
             ResetLayout();
             InvalidateMeasure();
@@ -380,8 +404,9 @@ public sealed class RichSurface : Control
             return;
         }
         var p = e.GetPosition(this);
-        var point = new Point(p.X - ContentOrigin.X, p.Y - ContentOrigin.Y);
-        Cursor = EnsureLayout(Bounds.Width).ResizableImages().Any(image => ImageResizeHandle(image.Bounds).Contains(point))
+        var layout = EnsureLayout(Bounds.Width / PresentationScale);
+        var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
+        Cursor = layout.ResizableImages().Any(image => ImageResizeHandle(image.Bounds).Contains(point))
             ? ImageResizeCursor : null;
     }
 

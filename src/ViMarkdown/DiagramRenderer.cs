@@ -51,7 +51,7 @@ public static partial class DiagramRenderer
             {
                 "top" => shape.Y + 4,
                 "bottom" => shape.Y + Math.Max(4,shape.Height-text.Height-4),
-                _ => shape.Y + Math.Max(4,(shape.Height-text.Height)/2)
+                _ => shape.Y + (shape.Height - text.Height) / 2
             };
             text.Draw(context,new Point(shape.X+4,y));
         }

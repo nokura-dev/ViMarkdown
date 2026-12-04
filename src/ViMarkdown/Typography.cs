@@ -21,7 +21,9 @@ public static class Typography
     public const double Ui = 13;
     public const double Body = 17 * RichScale;
     public const double HeadingSpacing = 6;
-    public const double Checkbox = Body * 1.75;
+    public const double Checkbox = Body * 1.75 * 0.8;
+    // MigMix 1M's half-em space reduces the gap by five logical pixels.
+    public const double CheckboxSeparator = Body - 10;
     public const double Code = 16 * RichScale;
     public const double Help = 10 * Scale;
     public const double Diagnostic = 15 * RichScale;

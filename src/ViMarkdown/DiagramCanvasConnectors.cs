@@ -14,13 +14,31 @@ internal sealed partial class DiagramCanvas
     public bool ConnectionMode { get; private set; }
     public event Action? ToolChanged;
     private DiagramConnector? _previewConnector;
-    private DiagramConnector? _connectorBefore;
+    private DiagramConnector? _endpointEditBefore;
+    private DiagramEndpoint? _draggedEndpoint;
     private int _connectorHandle=-1;
-    private bool _segmentHandle;
+    private int _centralSegment;
     private List<Point> _connectorRoute=[];
     private Point _hoverPoint;
+    private void DetachConnectorRoute(DiagramConnector connector)
+    {
+        var route = DiagramConnectorGeometry.Route(Document, connector);
+        connector.Start = new(){X=route[0].X,Y=route[0].Y};
+        connector.End = new(){X=route[^1].X,Y=route[^1].Y};
+        // Manual routes already use the same bend coordinates with free endpoints.
+        if (connector.Kind == "orthogonal" && connector.Waypoints.Count == 0)
+            connector.Waypoints = route.Skip(1).SkipLast(1).Select(DiagramConnectorGeometry.Data).ToList();
+        connector.BendPosition = null;
+    }
     private bool MoveConnectors(double dx,double dy)
     {
+        if (_gesture == "move" && _before.Count == 0 && _connectorsBefore.Count > 0)
+        {
+            var points = _connectorsBefore.SelectMany(c => c.Waypoints
+                .Append(new(){X=c.Start.X,Y=c.Start.Y}).Append(new(){X=c.End.X,Y=c.End.Y})).ToList();
+            dx = Math.Clamp(dx, -110000 - points.Min(p=>p.X), 110000 - points.Max(p=>p.X));
+            dy = Math.Clamp(dy, -110000 - points.Min(p=>p.Y), 110000 - points.Max(p=>p.Y));
+        }
         var changed=false;
         foreach(var before in _connectorsBefore)
         {
@@ -30,7 +48,7 @@ internal sealed partial class DiagramCanvas
             if(copy.Start.ShapeId is null){copy.Start.X=Math.Clamp(copy.Start.X+dx,-110000,110000);copy.Start.Y=Math.Clamp(copy.Start.Y+dy,-110000,110000);}
             if(copy.End.ShapeId is null){copy.End.X=Math.Clamp(copy.End.X+dx,-110000,110000);copy.End.Y=Math.Clamp(copy.End.Y+dy,-110000,110000);}
             foreach(var p in copy.Waypoints){p.X=Math.Clamp(p.X+dx,-110000,110000);p.Y=Math.Clamp(p.Y+dy,-110000,110000);}
-            c.Start=copy.Start;c.End=copy.End;c.Waypoints=copy.Waypoints;
+            c.Start=copy.Start;c.End=copy.End;c.Waypoints=copy.Waypoints;c.BendPosition=copy.BendPosition;
             changed |= old!=JsonSerializer.Serialize(c);
         }
         return changed;
@@ -62,24 +80,6 @@ internal sealed partial class DiagramCanvas
         if(SelectedConnector is not {} c)return;
         edit(c);Commit();NotifySelection();
     }
-    public void AddWaypoint()
-    {
-        if(SelectedConnector is not {} c || c.Waypoints.Count>=128)return;
-        var points=DiagramConnectorGeometry.Route(Document,c);
-        var i=Enumerable.Range(1,points.Count-1).MaxBy(n=>(points[n]-points[n-1]).Magnitude());
-        var mid=points[i-1]+(points[i]-points[i-1])*.5;
-        var manual=points.Skip(1).Take(i-1).Append(mid).Concat(points.Skip(i).Take(points.Count-i-1)).Select(DiagramConnectorGeometry.Data).ToList();
-        if(manual.Count>128)return;
-        c.Waypoints=manual;
-        Commit();NotifySelection();
-    }
-    public void RemoveWaypoint()
-    {
-        if(SelectedConnector is not {} c || c.Waypoints.Count==0)return;
-        var index=Math.Clamp(_lastWaypoint,0,c.Waypoints.Count-1);c.Waypoints.RemoveAt(index);
-        Commit();NotifySelection();
-    }
-    private int _lastWaypoint;
     private DiagramRectangle? HitShape(Point p) => Document.Shapes.Where(s=>s.Kind!="group" && DiagramStructure.Visible(Document,s)).OrderBy(s=>DiagramStructure.Ancestors(Document,s).Count()).LastOrDefault(s=>DiagramStructure.DisplayBounds(s).Contains(DiagramRenderer.ShapeTransform(s).Invert().Transform(p)));
     private DiagramConnector? HitConnector(Point p) => Document.Connectors.LastOrDefault(c=>DiagramStructure.Visible(Document,c) && Hit(c,p));
     private bool Hit(DiagramConnector c,Point p)
@@ -93,6 +93,8 @@ internal sealed partial class DiagramCanvas
         }
         return Enumerable.Range(1,route.Count-1).Any(i=>DiagramConnectorGeometry.Distance(p,route[i-1],route[i])<=Math.Max(6/Zoom,c.Width/2+2/Zoom));
     }
+    public bool AutoConnect { get; set; } = true;
+
     private DiagramEndpoint EndpointAt(Point p,bool free)
     {
         p=new(Math.Clamp(p.X,-110000,110000),Math.Clamp(p.Y,-110000,110000));
@@ -100,14 +102,26 @@ internal sealed partial class DiagramCanvas
         {
             foreach(var shape in Document.Shapes.Where(s=>s.Kind!="group" && DiagramStructure.Visible(Document,s)).OrderByDescending(s=>DiagramStructure.Ancestors(Document,s).Count()).Reverse())
             {
-                var ports=new[]{"top","right","bottom","left"};
-                foreach(var port in ports)
+                var radius = 9 / Zoom;
+                var local = DiagramRenderer.ShapeTransform(shape).Invert().Transform(p);
+                if (!DiagramStructure.DisplayBounds(shape).Inflate(radius).Contains(local))
+                    continue;
+                DiagramEndpoint? closest = null;
+                var closestDistance = double.PositiveInfinity;
+                foreach (var port in DiagramPorts.ForShape(shape.Kind))
                 {
-                    var endpoint=new DiagramEndpoint {ShapeId=shape.Id,Port=port,X=p.X,Y=p.Y};
-                    var anchor=DiagramConnectorGeometry.Endpoint(Document,endpoint,p);
-                    if((anchor-p).Magnitude()<=9/Zoom)return endpoint;
+                    var endpoint = new DiagramEndpoint { ShapeId = shape.Id, Port = port.Id, X = p.X, Y = p.Y };
+                    var distance = (DiagramConnectorGeometry.Endpoint(Document, endpoint, p) - p).Magnitude();
+                    if (distance <= radius && distance < closestDistance)
+                    {
+                        closest = endpoint;
+                        closestDistance = distance;
+                    }
                 }
-                if(HitShape(p)==shape)return new(){ShapeId=shape.Id,Port="auto",X=p.X,Y=p.Y};
+                if (closest is not null)
+                    return closest;
+                if (AutoConnect && HitShape(p) == shape)
+                    return new() { ShapeId = shape.Id, Port = "auto", X = p.X, Y = p.Y };
             }
         }
         var snapped=GridSnap && !free ? new Point(Math.Round(p.X/GridSpacing)*GridSpacing,Math.Round(p.Y/GridSpacing)*GridSpacing) : p;
@@ -115,6 +129,7 @@ internal sealed partial class DiagramCanvas
     }
     private bool BeginConnectorPointer(PointerPressedEventArgs e,Point p)
     {
+        _draggedEndpoint = null;
         if(ConnectionMode)
         {
             if(Document.Connectors.Count>=1000)return true;
@@ -129,36 +144,40 @@ internal sealed partial class DiagramCanvas
         if(SelectedConnector is {} selected)
         {
             var route=DiagramConnectorGeometry.Route(Document,selected);
-            var handles=new[]{route[0],route[^1]}.Concat(selected.Waypoints.Select(DiagramConnectorGeometry.Point)).ToArray();
-            var handle=Array.FindIndex(handles,a=>(a-p).Magnitude()<=7/Zoom);
-            if(handle>=0)
+            var handle = Array.FindIndex(new[] { route[0], route[^1] }, a => (a - p).Magnitude() <= 7 / Zoom);
+            var segment = DiagramConnectorGeometry.CentralSegment(route);
+            if (handle >= 0 || segment > 0 && route.Count <= 128 &&
+                (SegmentCenter(route, segment) - p).Magnitude() <= 6 / Zoom)
             {
-                _connectorHandle=handle;_segmentHandle=false;_connectorBefore=CloneConnector(selected);
-                if(handle>=2)_lastWaypoint=handle-2;
-                _gesture="connector-edit";_start=p;e.Pointer.Capture(this);e.Handled=true;return true;
-            }
-            if(selected.Kind=="orthogonal")
-            {
-                var segment=Enumerable.Range(1,route.Count-1).FirstOrDefault(i=>((route[i-1]+(route[i]-route[i-1])*.5)-p).Magnitude()<=6/Zoom);
-                if(segment>0 && route.Count<=128)
+                if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 {
-                    _connectorHandle=segment;_segmentHandle=true;_connectorBefore=CloneConnector(selected);_connectorRoute=route;
-                    _gesture="connector-edit";_start=p;e.Pointer.Capture(this);e.Handled=true;return true;
+                    BeginObjectDrag(selected.Id, "duplicate-drag", e);
+                    return true;
                 }
+                _connectorHandle = handle;
+                _endpointEditBefore = handle >= 0 ? CloneConnector(selected) : null;
+                _centralSegment = segment;
+                _connectorRoute = route;
+                _gesture = "connector-edit";
+                _start = p;
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                return true;
             }
         }
         // Shapes own their filled area; connector handles still take precedence above.
         if((HitShape(p) is null || DiagramStructure.IsContainer(HitShape(p)!)) && HitConnector(p) is {} hit)
         {
-            var add=(e.KeyModifiers & (KeyModifiers.Control|KeyModifiers.Meta|KeyModifiers.Shift))!=0;
-            if(add){if(!_selected.Add(hit.Id))_selected.Remove(hit.Id);}else{_selected.Clear();_selected.Add(hit.Id);}
-            NotifySelection();if(e.ClickCount==2)EditTextRequested?.Invoke();
-            if(e.ClickCount!=2)
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
-                _gesture="move";_start=p;_before=OperationShapes.Select(Clone).ToList();
-                _connectorsBefore=MovementConnectors();
-                e.Pointer.Capture(this);
+                BeginObjectDrag(hit.Id, "duplicate-drag", e);
+                return true;
             }
+            var add=(e.KeyModifiers & (KeyModifiers.Meta|KeyModifiers.Shift))!=0;
+            if(add){if(!_selected.Add(hit.Id))_selected.Remove(hit.Id);}else{_selected.Clear();_selected.Add(hit.Id);}
+            NotifySelection();
+            if (!add)
+                BeginObjectDrag(hit.Id, "move-connector", e);
             e.Handled=true;return true;
         }
         return false;
@@ -169,32 +188,49 @@ internal sealed partial class DiagramCanvas
         if(ConnectionMode)InvalidateVisual();
         if(_gesture=="connector-create" && _previewConnector is {} preview)
         {
-            preview.End=EndpointAt(p,e.KeyModifiers.HasFlag(KeyModifiers.Alt));InvalidateVisual();return true;
+            _draggedEndpoint = EndpointAt(p, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+            preview.End = _draggedEndpoint;
+            InvalidateVisual();
+            return true;
         }
-        if(_gesture!="connector-edit" || SelectedConnector is not {} c || _connectorBefore is null)return false;
-        if(!_segmentHandle && _connectorHandle<2)
+        if (_gesture != "connector-edit" || SelectedConnector is not {} c)
+            return false;
+        if (_gestureRecorded || (p - _start).Magnitude() > 1 / Zoom)
+            UpdateConnectorDrag(c, p, e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+        return true;
+    }
+
+    private void UpdateConnectorDrag(DiagramConnector connector, Point p, bool free)
+    {
+        if (_connectorHandle >= 0)
         {
-            var endpoint=EndpointAt(p,e.KeyModifiers.HasFlag(KeyModifiers.Alt));
-            if(_connectorHandle==0)c.Start=endpoint;else c.End=endpoint;
-        }
-        else if(!_segmentHandle)
-        {
-            var point=SnapPoint(p,e.KeyModifiers.HasFlag(KeyModifiers.Alt));
-            c.Waypoints[_connectorHandle-2]=DiagramConnectorGeometry.Data(ClampPoint(point));
+            _draggedEndpoint = EndpointAt(p, free);
+            connector.Reconnect(_draggedEndpoint, _connectorHandle == 0, _endpointEditBefore);
         }
         else
         {
-            var a=_connectorRoute[_connectorHandle-1];var b=_connectorRoute[_connectorHandle];
-            var horizontal=Math.Abs(a.Y-b.Y)<.01;var delta=p-_start;
-            if(horizontal){a=a.WithY(a.Y+delta.Y);b=b.WithY(b.Y+delta.Y);}else{a=a.WithX(a.X+delta.X);b=b.WithX(b.X+delta.X);}
-            // Preserve the original route around a parallel, shifted segment.
-            var manual=_connectorRoute.Skip(1).Take(_connectorHandle-1).Concat(new[]{a,b}).Concat(_connectorRoute.Skip(_connectorHandle).Take(_connectorRoute.Count-_connectorHandle-1));
-            var points=manual.Select(v=>DiagramConnectorGeometry.Data(ClampPoint(v))).ToList();
-            if(points.Count>128)return true;
-            c.Waypoints=points;
+            var a = _connectorRoute[_centralSegment - 1];
+            var b = _connectorRoute[_centralSegment];
+            var direction = b - a;
+            var normal = new Vector(-direction.Y, direction.X) / direction.Magnitude();
+            var delta = p - _start;
+            var offset = normal * (delta.X * normal.X + delta.Y * normal.Y);
+            if (connector.Kind != "orthogonal" ||
+                !DiagramConnectorGeometry.MoveAutomaticBend(Document, connector, _connectorRoute, a + offset))
+            {
+                // Replace the old corners at the ends of the shifted segment.
+                connector.Waypoints = _connectorRoute.Skip(1).Take(Math.Max(0, _centralSegment - 2))
+                    .Append(a + offset).Append(b + offset)
+                    .Concat(_connectorRoute.Skip(_centralSegment + 1).SkipLast(1))
+                    .Select(point => DiagramConnectorGeometry.Data(ClampPoint(point))).ToList();
+            }
         }
-        Commit();NotifySelection();return true;
+        Commit();
+        NotifySelection();
     }
+
+    private static Point SegmentCenter(IReadOnlyList<Point> route, int segment) =>
+        route[segment - 1] + (route[segment] - route[segment - 1]) * .5;
     private static Point ClampPoint(Point p)=>new(Math.Clamp(p.X,-110000,110000),Math.Clamp(p.Y,-110000,110000));
     private void FinishConnectorPointer(Point p,bool free)
     {
@@ -207,7 +243,12 @@ internal sealed partial class DiagramCanvas
                 Document.Connectors.Add(c);_selected.Clear();_selected.Add(c.Id);Commit();NotifySelection();
             }
         }
-        _connectorBefore=null;
+        if (_gesture == "connector-edit" && SelectedConnector is {} edited &&
+            (_gestureRecorded || (p - _start).Magnitude() > 1 / Zoom))
+            UpdateConnectorDrag(edited, p, free);
+        _draggedEndpoint = null;
+        _endpointEditBefore = null;
+        _connectorRoute = [];
     }
     private void DrawConnectorInteraction(DrawingContext context)
     {
@@ -217,22 +258,34 @@ internal sealed partial class DiagramCanvas
             var route=DiagramConnectorGeometry.Route(Document,c);
             for(var i=1;i<route.Count;i++)context.DrawLine(new Pen(WorkspaceColors.Accent,Math.Max(c.Width,2/Zoom)),route[i-1],route[i]);
             if(SelectionCount!=1)continue;
-            foreach(var p in new[]{route[0],route[^1]}.Concat(c.Waypoints.Select(DiagramConnectorGeometry.Point)))context.DrawEllipse(Brushes.White,pen,p,4/Zoom,4/Zoom);
-            if(c.Kind=="orthogonal")for(var i=1;i<route.Count;i++)
+            foreach(var p in new[]{route[0],route[^1]})context.DrawEllipse(Brushes.White,pen,p,4/Zoom,4/Zoom);
+            var segment = DiagramConnectorGeometry.CentralSegment(route);
+            if (segment > 0 && route.Count <= 128)
             {
-                var mid=route[i-1]+(route[i]-route[i-1])*.5;
+                var mid = SegmentCenter(route, segment);
                 context.DrawRectangle(Brushes.White,pen,new Rect(mid.X-2.5/Zoom,mid.Y-2.5/Zoom,5/Zoom,5/Zoom));
             }
         }
         if(_previewConnector is {} preview)DiagramConnectorGeometry.Draw(context,Document,preview);
-        if(ConnectionMode)
+        if (ConnectionMode || (_gesture == "connector-edit" && _connectorHandle >= 0))
         {
             var shapes=new[]{HitShape(_hoverPoint),Document.Shapes.FirstOrDefault(s=>s.Id==_previewConnector?.Start.ShapeId)}.OfType<DiagramRectangle>().Distinct();
-            foreach(var shape in shapes)foreach(var port in new[]{"top","right","bottom","left"})
+            foreach(var shape in shapes)foreach(var port in DiagramPorts.ForShape(shape.Kind))
             {
-                var p=DiagramConnectorGeometry.Endpoint(Document,new(){ShapeId=shape.Id,Port=port},_hoverPoint);
+                var p=DiagramConnectorGeometry.Endpoint(Document,new(){ShapeId=shape.Id,Port=port.Id},_hoverPoint);
                 context.DrawEllipse(Brushes.White,pen,p,4/Zoom,4/Zoom);
             }
+        }
+        if (_gesture is "connector-create" or "connector-edit" &&
+            _draggedEndpoint is { ShapeId: not null } endpoint && DiagramPorts.Find(endpoint.Port) is not null)
+        {
+            var anchor = DiagramConnectorGeometry.Endpoint(Document, endpoint, _hoverPoint);
+            var ringScale = 1 + Math.Clamp((Zoom - 2) / 2, 0, 1) * 0.5;
+            var ringPen = new Pen(WorkspaceColors.Accent, 1.5 * ringScale / Zoom);
+            var outerRadius = 9.75 * ringScale / Zoom;
+            var innerRadius = 6 * ringScale / Zoom;
+            context.DrawEllipse(null, ringPen, anchor, outerRadius, outerRadius);
+            context.DrawEllipse(Brushes.White, ringPen, anchor, innerRadius, innerRadius);
         }
     }
     private void DetachDeletedShapes(ISet<string> ids)

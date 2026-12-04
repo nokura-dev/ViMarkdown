@@ -6,9 +6,47 @@ namespace ViMarkdown;
 
 public sealed partial class RichTextLayout
 {
+    private readonly Dictionary<string, Geometry> _checkboxShapes = [];
+    private readonly Dictionary<int, double> _checkboxLabelCenters = [];
+    private readonly IReadOnlyList<Rect> _codeBlockBackgrounds;
+    // MigMix 1M uses half an em per half-width code character.
+    private const double CodeBlockRightPadding = 4 * Typography.Code / 2;
+
+    private IReadOnlyList<Rect> MeasureCodeBlockBackgrounds()
+    {
+        var backgrounds = new List<Rect>();
+        var blocks = _mapping.Where(item => item.Unit.CodeBlockStart.HasValue)
+            .GroupBy(item => item.Unit.CodeBlockStart);
+        foreach (var block in blocks)
+        {
+            var left = double.PositiveInfinity;
+            var right = double.NegativeInfinity;
+            foreach (var row in block.Where(item => item.Unit.Code).GroupBy(item => DisplayLine(item.Start)))
+            {
+                var start = row.First().Start;
+                var last = row.Last();
+                foreach (var bounds in Layout.TextLines[row.Key].GetTextBounds(start, last.Start + last.Length - start))
+                {
+                    left = Math.Min(left, bounds.Rectangle.Left);
+                    right = Math.Max(right, bounds.Rectangle.Right);
+                }
+            }
+            if (right <= left) continue;
+            var firstLine = DisplayLine(block.First().Start);
+            var lastLine = DisplayLine(block.Last().Start);
+            var top = _lineTops[firstLine];
+            backgrounds.Add(new Rect(left, top, right - left + CodeBlockRightPadding,
+                _lineTops[lastLine] + _lineHeights[lastLine] - top));
+        }
+        return backgrounds;
+    }
+
     public void DrawBackground(DrawingContext context, Rect? viewport = null)
     {
-        foreach (var item in _mapping.Where(m => m.Unit.Code))
+        foreach (var rect in _codeBlockBackgrounds)
+            if (Visible(rect.Top, rect.Height, viewport))
+                context.FillRectangle(WorkspaceColors.CodeBackground, rect);
+        foreach (var item in _mapping.Where(m => m.Unit.Code && !m.Unit.CodeBlockStart.HasValue))
         {
             var first = DisplayLine(item.Start);
             var last = DisplayLine(item.Start + Math.Max(0, item.Length - 1));
@@ -31,6 +69,26 @@ public sealed partial class RichTextLayout
         for (var i = 0; i < Layout.TextLines.Count; i++)
             if (Visible(_lineTops[i], _lineHeights[i], viewport))
                 Layout.TextLines[i].Draw(context, new Point(0, _lineTops[i]));
+        foreach (var item in _mapping.Where(m => m.Unit.TaskOffset.HasValue))
+        {
+            var index = DisplayLine(item.Start);
+            if (!Visible(_lineTops[index], _lineHeights[index], viewport)) continue;
+            if (!_checkboxShapes.TryGetValue(item.Unit.Text, out var shape))
+            {
+                using var label = new TextLayout(item.Unit.Text, Typography.BodyTypeface, item.Unit.Size, WorkspaceColors.Text);
+                var glyph = label.TextLines[0].TextRuns.OfType<ShapedTextRun>().First();
+                _checkboxShapes[item.Unit.Text] = shape = glyph.GlyphRun.BuildGeometry();
+            }
+            if (!_checkboxLabelCenters.TryGetValue(item.Start, out var labelCenter))
+            {
+                labelCenter = TextInkAlignment.CenterYAfter(Layout.TextLines[index], item.Start + item.Length);
+                _checkboxLabelCenters[item.Start] = labelCenter;
+            }
+            var center = new Point(TextBounds(item.Start).Center.X, _lineTops[index] + labelCenter);
+            var translation = center - shape.Bounds.Center;
+            using (context.PushTransform(Matrix.CreateTranslation(translation.X, translation.Y)))
+                context.DrawGeometry(WorkspaceColors.Text, null, shape);
+        }
         foreach (var heading in _mapping.Where(m => m.Unit.HeadingRuleThickness > 0))
         {
             var thickness = heading.Unit.HeadingRuleThickness;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 
 namespace ViMarkdown;
@@ -17,13 +18,16 @@ internal sealed partial class DiagramCanvas : Control
     public event Action<DiagramRectangle?>? SelectionChanged;
     public event Action? EditTextRequested;
     public event Action? ViewChanged;
-    public double Zoom { get; private set; } = 1;
+    private const double InitialZoom = 2;
+    public double Zoom { get; private set; } = InitialZoom;
     public Vector Pan { get; private set; }
     public bool ShowGrid { get; set; } = true;
     public double GridSpacing { get; set; } = DiagramStructure.Grid;
     private string? _gesture;
     private Point _start;
     private Vector _panStart;
+    private IPointer? _rightPanPointer;
+    private bool _rightPanDragged;
     private Rect? _range;
     private HashSet<string> _selectionStart = [];
     private List<DiagramRectangle> _before = [];
@@ -31,14 +35,39 @@ internal sealed partial class DiagramCanvas : Control
     private Matrix _resizeTransform;
     private int _handle = -1;
     private bool _space;
+    private string? _dragTarget;
+    private bool _editOnClick;
     private bool _fitOnArrange;
+    private double? _zoomOnArrange;
 
-    public DiagramCanvas() { Focusable = true; ClipToBounds = true; ResetHistory(); }
+    public DiagramRectangle? ContextShape { get; private set; }
+
+    public DiagramCanvas()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        ResetHistory();
+        AddHandler(ContextRequestedEvent, (sender, e) =>
+        {
+            if (e.TryGetPosition(this, out var position))
+            {
+                ContextShape = HitShape(ToWorld(position));
+                if (_rightPanDragged) e.Handled = true;
+            }
+            else
+                ContextShape = SelectionCount == 1 ? Selected : null;
+        }, RoutingStrategies.Tunnel);
+    }
     public Point ToWorld(Point point) => new((point.X-Pan.X)/Zoom,(point.Y-Pan.Y)/Zoom);
 
     public void SetDocument(DiagramDocument document)
     {
-        Document = document; _selected.Clear(); ResetHistory(); NotifySelection(); RequestContentFit(); InvalidateVisual();
+        Document = document; _selected.Clear(); ResetHistory(); NotifySelection();
+        Zoom = InitialZoom;
+        Pan = default;
+        RequestContentFit(InitialZoom);
+        ViewChanged?.Invoke();
+        InvalidateVisual();
     }
     public void AddRectangle(Point? point = null) => AddShape("rectangle",point);
     public void AddShape(string kind, Point? point = null)
@@ -102,8 +131,9 @@ internal sealed partial class DiagramCanvas : Control
         var world=ToWorld(screen); Zoom=Math.Clamp(value,.1,4);
         Pan=new Vector(screen.X-world.X*Zoom,screen.Y-world.Y*Zoom); ViewChanged?.Invoke(); InvalidateVisual();
     }
-    private void RequestContentFit()
+    private void RequestContentFit(double? zoom = null)
     {
+        _zoomOnArrange = zoom;
         _fitOnArrange=Document.Shapes.Count>0 || Document.Connectors.Count>0;
         if(_fitOnArrange)InvalidateArrange();
     }
@@ -113,19 +143,19 @@ internal sealed partial class DiagramCanvas : Control
         if(_fitOnArrange && finalSize.Width>0 && finalSize.Height>0)
         {
             _fitOnArrange=false;
-            FitContent(finalSize);
+            FitContent(finalSize, _zoomOnArrange);
         }
         return result;
     }
     public void FitAll() => FitContent(Bounds.Size);
-    private void FitContent(Size viewport)
+    private void FitContent(Size viewport, double? zoom = null)
     {
         if (Document.Shapes.Count==0 && Document.Connectors.Count==0) { Zoom=1; Pan=default; }
         else
         {
             var bounds=DiagramRenderer.ContentBounds(Document).Inflate(24);
             var width=Math.Max(100,viewport.Width-270);
-            Zoom=Math.Clamp(Math.Min(width/bounds.Width,Math.Max(100,viewport.Height)/bounds.Height),.1,4);
+            Zoom=zoom ?? Math.Clamp(Math.Min(width/bounds.Width,Math.Max(100,viewport.Height)/bounds.Height),.1,4);
             Pan=new Vector(width/2-bounds.Center.X*Zoom,viewport.Height/2-bounds.Center.Y*Zoom);
         }
         ViewChanged?.Invoke(); InvalidateVisual();
@@ -134,15 +164,18 @@ internal sealed partial class DiagramCanvas : Control
     {
         base.OnPointerPressed(e);
         var properties=e.GetCurrentPoint(this).Properties;
-        if (properties.IsRightButtonPressed)
+        if (properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed)
         {
-            Focus();var location=ToWorld(e.GetPosition(this));
-            var target=HitShape(location);
-            if(target is not null)target=SelectionTarget(target,e.KeyModifiers.HasFlag(KeyModifiers.Alt));
-            if(target is not null && !_selected.Contains(target.Id)) { _selected.Clear();_selected.Add(target.Id);NotifySelection(); }
-            else if(target is null && HitConnector(location) is {} line && !_selected.Contains(line.Id)) { _selected.Clear();_selected.Add(line.Id);NotifySelection(); }
+            if (_gesture is not null || _rightPanPointer is not null) return;
+            Focus();
+            _rightPanPointer = e.Pointer;
+            _rightPanDragged = false;
+            _start = e.GetPosition(this);
+            _panStart = Pan;
+            e.Pointer.Capture(this);
             return;
         }
+        if (_rightPanPointer is not null) return;
         _gestureRecorded=false;
         if (!properties.IsLeftButtonPressed && !properties.IsMiddleButtonPressed) return;
         Focus(); _start=ToWorld(e.GetPosition(this));
@@ -157,7 +190,8 @@ internal sealed partial class DiagramCanvas : Control
             var handlePoint=_start;
             if(chosen.Count==1) { _resizeTransform=DiagramRenderer.ShapeTransform(chosen[0]); handlePoint=_resizeTransform.Invert().Transform(_start); }
             _handle=chosen.Count!=1 || chosen[0].Collapsed ? -1 : Array.FindIndex(Handles(DiagramRenderer.ShapeBounds(chosen[0])),p=>new Rect(p.X-5/Zoom,p.Y-5/Zoom,10/Zoom,10/Zoom).Contains(handlePoint));
-            if (_handle>=0)
+            var duplicate = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (_handle>=0 && !duplicate)
             {
                 _gesture="resize"; _resizeRootId=chosen[0].Id; _resizeBounds=DiagramRenderer.ShapeBounds(chosen[0]); _before=OperationShapes.Select(Clone).ToList();_structureRoutesBefore=Document.Connectors.Select(CloneConnector).ToList();
             }
@@ -168,15 +202,16 @@ internal sealed partial class DiagramCanvas : Control
                 var add=(e.KeyModifiers & (KeyModifiers.Control|KeyModifiers.Shift|KeyModifiers.Meta))!=0;
                 if (hit is not null)
                 {
+                    if (duplicate)
+                    {
+                        BeginObjectDrag(hit.Id, "duplicate-drag", e);
+                        return;
+                    }
                     if (add) { if (!_selected.Add(hit.Id)) _selected.Remove(hit.Id); }
                     else if (!_selected.Contains(hit.Id)) { _selected.Clear(); _selected.Add(hit.Id); }
-                    if(e.ClickCount==2)
-                    {
-                        _selected.Clear();_selected.Add(hit.Id);NotifySelection();
-                        EditTextRequested?.Invoke();
-                        e.Handled=true;return;
-                    }
-                    _gesture="move"; _before=OperationShapes.Select(Clone).ToList();_connectorsBefore=MovementConnectors();
+                    NotifySelection();
+                    BeginObjectDrag(hit.Id, "move-shape", e);
+                    return;
                 }
                 else
                 {
@@ -191,6 +226,11 @@ internal sealed partial class DiagramCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_rightPanPointer == e.Pointer)
+        {
+            UpdateRightPan(e.GetPosition(this));
+            return;
+        }
         if(MoveConnectorPointer(ToWorld(e.GetPosition(this)),e))return;
         if (_gesture is null) return;
         if (_gesture=="pan")
@@ -200,13 +240,79 @@ internal sealed partial class DiagramCanvas : Control
         var point=ToWorld(e.GetPosition(this));
         if (_gesture=="range")
         {
-            _range=new Rect(_start,point).Normalize();
-            _selected.Clear(); _selected.UnionWith(_selectionStart);
-            foreach (var shape in Document.Shapes.Where(s=>DiagramStructure.Visible(Document,s) && s.Kind!="group" && _range.Value.Intersects(DiagramRenderer.VisualBounds(s)))) _selected.Add(SelectionTarget(shape,false).Id);
-            foreach(var c in Document.Connectors.Where(c=>_range.Value.Intersects(DiagramConnectorGeometry.Bounds(Document,c))))_selected.Add(c.Id);
-            NotifySelection(); return;
+            var range = new Rect(_start, point).Normalize();
+            _range = range;
+            var requireContainment = point.X >= _start.X;
+            bool Matches(Rect bounds) =>
+                requireContainment ? range.Contains(bounds) : range.Intersects(bounds);
+
+            _selected.Clear();
+            _selected.UnionWith(_selectionStart);
+            var candidates = Document.Shapes
+                .Where(shape => shape.Kind != "group" && DiagramStructure.Visible(Document, shape))
+                .GroupBy(shape => SelectionTarget(shape, false).Id);
+            foreach (var candidate in candidates)
+            {
+                var bounds = candidate.Select(DiagramRenderer.VisualBounds);
+                if (requireContainment ? bounds.All(Matches) : bounds.Any(Matches))
+                    _selected.Add(candidate.Key);
+            }
+            foreach (var connector in Document.Connectors)
+            {
+                if (Matches(DiagramConnectorGeometry.Bounds(Document, connector)))
+                    _selected.Add(connector.Id);
+            }
+            NotifySelection();
+            return;
         }
-        if(_gesture=="blocked-move")return;
+        var duplicated = false;
+        if (_gesture is "duplicate-drag" or "move-connector" or "move-shape")
+        {
+            if ((point - _start).Magnitude() <= 3 / Zoom)
+                return;
+            var target = _dragTarget;
+            _dragTarget = null;
+            _editOnClick = false;
+            if (target is not null && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                if (!_selected.Contains(target))
+                {
+                    _selected.Clear();
+                    _selected.Add(target);
+                    NotifySelection();
+                }
+                var copy = CreateSelectionCopy(preserveDetachedRoutes: true);
+                if (Document.Shapes.Count + copy.Shapes.Count > 1000 ||
+                    Document.Connectors.Count + copy.Connectors.Count > 1000)
+                {
+                    _gesture = "blocked-move";
+                    return;
+                }
+                InsertContents(copy, 0, 0);
+                duplicated = true;
+                _before = OperationShapes.Select(Clone).ToList();
+                _connectorsBefore = MovementConnectors();
+            }
+            else if (_gesture == "move-shape")
+            {
+                _before = OperationShapes.Select(Clone).ToList();
+                _connectorsBefore = MovementConnectors();
+            }
+            else if (_gesture == "move-connector" && SelectedConnector is {} connector)
+            {
+                _before = [];
+                var before = CloneConnector(connector);
+                DetachConnectorRoute(before);
+                _connectorsBefore = [before];
+            }
+            else
+            {
+                _gesture = "blocked-move";
+                return;
+            }
+
+            _gesture = "move";
+        }
         if (_gesture=="move")
         {
             if(HasCrossLaneSelection())
@@ -225,9 +331,17 @@ internal sealed partial class DiagramCanvas : Control
                 shape.X=before.X+dx; shape.Y=before.Y+dy;
             }
             changed |= MoveConnectors(dx,dy);
-            if (changed) { Commit(); NotifySelection(); }
+            if (changed || duplicated) { Commit(); NotifySelection(); }
         }
         else if (_gesture=="resize") Resize(SnapPoint(point,e.KeyModifiers.HasFlag(KeyModifiers.Alt)));
+    }
+    private void BeginObjectDrag(string id, string gesture, PointerPressedEventArgs e)
+    {
+        _dragTarget = id;
+        _editOnClick = gesture != "duplicate-drag" && e.ClickCount == 2;
+        _gesture = gesture;
+        e.Pointer.Capture(this);
+        e.Handled = true;
     }
     private void Resize(Point point)
     {
@@ -251,16 +365,79 @@ internal sealed partial class DiagramCanvas : Control
         TransformChildren(before,shape,_before,Document,true,_structureRoutesBefore);
         if(previous!=(shape.X,shape.Y,shape.Width,shape.Height) || !previousSizes.SequenceEqual(shape.LaneSizes)) { Commit(); NotifySelection(); }
     }
+    private void UpdateRightPan(Point position)
+    {
+        var delta = position - _start;
+        if (!_rightPanDragged && delta.Magnitude() <= 3) return;
+        _rightPanDragged = true;
+        var pan = _panStart + delta;
+        if (Pan == pan) return;
+        Pan = pan;
+        ViewChanged?.Invoke();
+        InvalidateVisual();
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (_rightPanPointer == e.Pointer)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Right &&
+                e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.RightButtonReleased)
+                return;
+            UpdateRightPan(e.GetPosition(this));
+            _rightPanPointer = null;
+            if (_rightPanDragged)
+                e.Handled = true;
+            else
+            {
+                var location = ToWorld(_start);
+                var shape = HitShape(location);
+                var contextTargetId = shape is not null
+                    ? SelectionTarget(shape, e.KeyModifiers.HasFlag(KeyModifiers.Alt)).Id
+                    : HitConnector(location)?.Id;
+                if (contextTargetId is not null && !_selected.Contains(contextTargetId))
+                {
+                    _selected.Clear();
+                    _selected.Add(contextTargetId);
+                    NotifySelection();
+                }
+            }
+            base.OnPointerReleased(e);
+            e.Pointer.Capture(null);
+            return;
+        }
+        if (_dragTarget is {} id)
+        {
+            if (_gesture == "duplicate-drag")
+            {
+                if (!_selected.Add(id))
+                    _selected.Remove(id);
+                NotifySelection();
+            }
+            else if (_editOnClick)
+            {
+                _selected.Clear();
+                _selected.Add(id);
+                NotifySelection();
+                EditTextRequested?.Invoke();
+            }
+        }
+        _dragTarget = null;
+        _editOnClick = false;
         FinishConnectorPointer(ToWorld(e.GetPosition(this)),e.KeyModifiers.HasFlag(KeyModifiers.Alt));
         base.OnPointerReleased(e); _gesture=null; _range=null; _guideX=_guideY=null; e.Pointer.Capture(null); InvalidateVisual();
     }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { _previewConnector=null;_connectorBefore=null; _gesture=null; _range=null; _guideX=_guideY=null; base.OnPointerCaptureLost(e); InvalidateVisual(); }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { if (_rightPanPointer == e.Pointer) _rightPanPointer=null; _previewConnector=null;_dragTarget=null;_editOnClick=false;_endpointEditBefore=null;_connectorRoute=[]; _gesture=null; _range=null; _guideX=_guideY=null; base.OnPointerCaptureLost(e); InvalidateVisual(); }
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if ((e.KeyModifiers & (KeyModifiers.Control|KeyModifiers.Meta))!=0) SetZoom(Zoom*Math.Pow(1.15,e.Delta.Y),e.GetPosition(this));
+        if ((e.KeyModifiers & KeyModifiers.Control) != 0)
+        {
+            if (e.Delta.Y != 0)
+                SetZoom(Zoom + Math.Sign(e.Delta.Y) * 0.25, e.GetPosition(this));
+        }
+        else if ((e.KeyModifiers & KeyModifiers.Meta) != 0)
+            SetZoom(Zoom * Math.Pow(1.15, e.Delta.Y), e.GetPosition(this));
         else { Pan+=new Vector(e.Delta.X*32,e.Delta.Y*32); ViewChanged?.Invoke(); InvalidateVisual(); }
         e.Handled=true;
     }

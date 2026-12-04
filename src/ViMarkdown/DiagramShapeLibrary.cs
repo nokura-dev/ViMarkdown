@@ -50,27 +50,66 @@ public sealed class DiagramShapeDefinition(string kind, string name, string cate
         _parts = parts;
     }
 
+    private bool Contains(Rect target, Point point)
+    {
+        var natural = new Point(
+            _bounds.X + (point.X - target.X) * _bounds.Width / target.Width,
+            _bounds.Y + (point.Y - target.Y) * _bounds.Height / target.Height);
+        return _parts!.Any(part => part.Geometry.FillContains(natural - part.Offset));
+    }
+
+    internal Point OffsetBoundaryPoint(Rect target, DiagramPort port)
+    {
+        Prepare();
+        var x = target.Left + target.Width * port.Fraction;
+        var y = target.Top + target.Height * port.Fraction;
+        var (edge, inward) = port.Side switch
+        {
+            "top" => (new Point(x, target.Top), new Vector(0, target.Height)),
+            "right" => (new Point(target.Right, y), new Vector(-target.Width, 0)),
+            "bottom" => (new Point(x, target.Bottom), new Vector(0, -target.Height)),
+            _ => (new Point(target.Left, y), new Vector(target.Width, 0))
+        };
+        if (_parts!.Count == 0 || Contains(target, edge))
+            return edge;
+
+        // Search from the requested side so separate components can supply the first boundary.
+        const int steps = 64;
+        for (var step = 1; step <= steps; step++)
+        {
+            var inside = (double)step / steps;
+            if (!Contains(target, edge + inward * inside))
+                continue;
+            var outside = (double)(step - 1) / steps;
+            for (var i = 0; i < 24; i++)
+            {
+                var middle = (outside + inside) / 2;
+                if (Contains(target, edge + inward * middle))
+                    inside = middle;
+                else
+                    outside = middle;
+            }
+            return edge + inward * inside;
+        }
+        return edge;
+    }
+
     public Point BoundaryPoint(Rect target,Point toward)
     {
         Prepare();
         var center=target.Center;var vector=toward-center;
         if(vector.Magnitude()<.001)vector=new Point(1,0);
         vector/=vector.Magnitude();
-        bool Contains(Point p)
-        {
-            var natural=new Point(_bounds.X+(p.X-target.X)*_bounds.Width/target.Width,_bounds.Y+(p.Y-target.Y)*_bounds.Height/target.Height);
-            return _parts!.Any(part=>part.Geometry.FillContains(natural-part.Offset));
-        }
         // Text has no outline; use its frame as a connection boundary.
         var limit=Math.Sqrt(target.Width*target.Width+target.Height*target.Height);
         double lo=0,hi=limit;
-        if(_parts!.Count==0 || !Contains(center))
+        if(_parts!.Count==0 || !Contains(target, center))
         {
             var tx=Math.Abs(vector.X)<.0001 ? double.MaxValue : target.Width/2/Math.Abs(vector.X);
             var ty=Math.Abs(vector.Y)<.0001 ? double.MaxValue : target.Height/2/Math.Abs(vector.Y);
             return center+vector*Math.Min(tx,ty);
         }
-        for(var i=0;i<30;i++){var mid=(lo+hi)/2;if(Contains(center+vector*mid))lo=mid;else hi=mid;}
+        for(var i=0;i<30;i++){var mid=(lo+hi)/2;if(Contains(target, center+vector*mid))lo=mid;else hi=mid;}
         return center+vector*lo;
     }
 

@@ -25,6 +25,7 @@ internal static class ToolbarButtons
         ["flip-horizontal"] = "M8,1 L8,15 M1,4 L5,2 L5,14 L1,12 Z M15,4 L11,2 L11,14 L15,12 Z",
         ["flip-vertical"] = "M1,8 L15,8 M4,1 L2,5 L14,5 L12,1 Z M4,15 L2,11 L14,11 L12,15 Z",
         ["rotate-clockwise"] = "M12,6 A5,5 0 1 0 13,10 M12,2 L12,6 L8,6",
+        ["change-shape"] = "M1,2 H6 V7 H1 Z M8,4 H14 M12,2 L14,4 L12,6 M10,8 L14,12 L10,16 L6,12 Z",
         ["diagram"] = "M5,1 L11,1 L11,5 L5,5 Z M8,5 L8,8 M2,8 L14,8 M2,8 L2,11 M14,8 L14,11 M0,11 L5,11 L5,15 L0,15 Z M11,11 L16,11 L16,15 L11,15 Z",
         ["save"] = "M2,2 L12,2 L14,4 L14,14 L2,14 Z M5,2 L5,6 L11,6 L11,2 M5,14 L5,9 L11,9 L11,14",
         ["connect"] = "M2,13 L6,13 L6,4 L14,4 M11,1 L14,4 L11,7",

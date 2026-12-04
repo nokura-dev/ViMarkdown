@@ -18,10 +18,7 @@ internal static class TextInkAlignment
         {
             if (run is ShapedTextRun shaped && !shaped.Text.Span.Trim().IsEmpty)
             {
-                var bounds = shaped.GlyphRun.BuildGeometry().Bounds;
-                // Color/bitmap fonts (including emoji) have no vector outline,
-                // and their font metrics can include transparent bitmap edges.
-                if (bounds.Width <= 0 || bounds.Height <= 0) bounds = BitmapInkBounds(shaped.GlyphRun);
+                var bounds = GlyphInkBounds(shaped);
                 if (bounds.Width > 0 && bounds.Height > 0)
                 {
                     bounds = bounds.Translate(new Vector(x, line.Baseline - shaped.Baseline));
@@ -37,6 +34,33 @@ internal static class TextInkAlignment
             leading++;
         var indent = line.GetDistanceFromCharacterHit(new CharacterHit(line.FirstTextSourceIndex + leading)) - line.Start;
         return new Vector(boundsOfInk.Left - indent, boundsOfInk.Top);
+    }
+
+    public static double CenterYAfter(TextLine line, int textOffset)
+    {
+        var offset = line.FirstTextSourceIndex;
+        Rect? ink = null;
+        foreach (var run in line.TextRuns)
+        {
+            if (offset >= textOffset && run is ShapedTextRun shaped && !shaped.Text.Span.Trim().IsEmpty)
+            {
+                var bounds = GlyphInkBounds(shaped);
+                if (bounds.Width > 0 && bounds.Height > 0)
+                {
+                    bounds = bounds.Translate(new Vector(0, line.Baseline - shaped.Baseline));
+                    ink = ink?.Union(bounds) ?? bounds;
+                }
+            }
+            offset += run.Length;
+        }
+        return ink?.Center.Y ?? line.Height / 2;
+    }
+
+    private static Rect GlyphInkBounds(ShapedTextRun run)
+    {
+        var bounds = run.GlyphRun.BuildGeometry().Bounds;
+        // Color/bitmap glyphs, including emoji, may lack vector outlines.
+        return bounds.Width > 0 && bounds.Height > 0 ? bounds : BitmapInkBounds(run.GlyphRun);
     }
 
     private static Rect BitmapInkBounds(GlyphRun run)

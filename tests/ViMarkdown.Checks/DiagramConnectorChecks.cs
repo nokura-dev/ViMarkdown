@@ -48,6 +48,17 @@ internal static class DiagramConnectorChecks
             free.Connectors[0].LineStyle=style;free.Connectors[0].StartArrow=free.Connectors[0].EndArrow=arrow;
             check(DiagramRenderer.RenderPng(free).Length>100,"自由線のPNG: "+style+"/"+arrow);
         }
+        var vertical=Example();
+        var source=vertical.Shapes[0];var target=vertical.Shapes[1];var arrowLine=vertical.Connectors[0];
+        arrowLine.Start.Port="bottom";arrowLine.End.Port="top";
+        target.X=source.X;target.Y=source.Y+source.Height+30;
+        check(DiagramConnectorGeometry.Route(vertical,arrowLine).Count==2,"縦に揃った接続線は直線");
+        target.X+=120;
+        var bent=DiagramConnectorGeometry.Route(vertical,arrowLine);
+        check(bent.Count==4 && bent[0].Y<bent[1].Y && bent[1].Y==bent[2].Y && bent[2].Y<bent[3].Y,
+            "図形の横移動で短い間隔でも突き出しのない直角線に切り替える");
+        target.X=source.X;
+        check(DiagramConnectorGeometry.Route(vertical,arrowLine).Count==2,"図形を戻すと直線に復帰");
         var duplicate=Example();duplicate.Connectors.Add(duplicate.Connectors[0]);check(DiagramTestSession.Rejects(()=>duplicate.ToJson()),"線の重複IDを拒否");
     }
 }
