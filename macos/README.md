@@ -1,6 +1,6 @@
 # 開発版パッケージ
 
-Apple Silicon搭載Mac向けの開発版です。ZIPを展開し、`ViMarkdown.app` をApplicationsフォルダへコピーして起動します。 [ViMarkdown 1.3.0-dev.2（macOS ARM64）](ViMarkdown-1.3.0-dev.2-osx-arm64.zip)
+Apple Silicon搭載Mac向けの開発版です。ZIPを展開し、`ViMarkdown.app` をApplicationsフォルダへコピーして起動します。 [ViMarkdown 1.3.0-dev.3（macOS ARM64）](ViMarkdown-1.3.0-dev.3-osx-arm64.zip)
 
 ビルド元とSHA-256を確認できます。 [ビルド情報](BUILD-INFO.txt) · [SHA-256](SHA256SUMS)
 

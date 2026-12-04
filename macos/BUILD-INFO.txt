@@ -1,8 +1,8 @@
-Version: 1.3.0-dev.2
+Version: 1.3.0-dev.3
 Runtime: osx-arm64
-Source commit: 24b21e5569031974e1c67ee8e5088c8e944c6461
-Source: https://github.com/nokura-dev/ViMarkdown/tree/24b21e5569031974e1c67ee8e5088c8e944c6461
-Build date: 2026-12-01 (Asia/Tokyo)
+Source commit: 95d95c36cedb658473199754ad95aba489595c67
+Source: https://github.com/nokura-dev/ViMarkdown/tree/95d95c36cedb658473199754ad95aba489595c67
+Build date: 2026-12-04 (Asia/Tokyo)
 Build host: macOS ARM64
 D2: v0.9.0
 Build: self-contained .NET 10 Release
