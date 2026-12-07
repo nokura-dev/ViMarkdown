@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Extensions.Tables;
@@ -12,6 +13,8 @@ namespace ViMarkdown;
 public static class Projection
 {
     private static readonly MarkdownPipeline Pipeline = MarkdownPipelines.Projection;
+    private static readonly Regex BreakTag = new(@"\A<br[ \t\r\n]*/?>\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static IReadOnlyList<DisplayUnit> Build(string source)
     {
@@ -27,7 +30,8 @@ public static class Projection
                     Math.Clamp(start + end, 0, source.Length), size, bold, italic, code, CodeBlockStart: codeBlockStart));
             }
         }
-        void Inline(ContainerInline container, double size, bool bold = false, bool italic = false, bool strike = false, string? linkUrl = null)
+        void Inline(ContainerInline container, double size, bool bold = false, bool italic = false,
+            bool strike = false, string? linkUrl = null, bool renderBreakTags = false)
         {
             var firstUnit = output.Count;
             foreach (var node in container)
@@ -44,6 +48,9 @@ public static class Projection
                         while (start < code.Span.End && source[start] == ' ' && code.Content.Length > 0
                                && source[start..].StartsWith(code.Content) == false) start++;
                         Add(code.Content, start, size, bold, italic, true);
+                        break;
+                    case HtmlInline html when renderBreakTags && BreakTag.IsMatch(html.Tag):
+                        output.Add(new("\n", html.Span.Start, html.Span.End + 1, size, bold, italic));
                         break;
                     case LineBreakInline line:
                         // This editor preserves source line breaks even when
@@ -64,7 +71,7 @@ public static class Projection
                     case EmphasisInline emphasis:
                         Inline(emphasis, size, bold || (emphasis.DelimiterChar != '~' && emphasis.DelimiterCount == 2),
                             italic || (emphasis.DelimiterChar != '~' && emphasis.DelimiterCount == 1),
-                            strike || emphasis.DelimiterChar == '~', linkUrl);
+                            strike || emphasis.DelimiterChar == '~', linkUrl, renderBreakTags);
                         break;
                     case LinkInline link when link.IsImage:
                         // An optional Markdown title (including a diagram memo) is source-only.
@@ -78,10 +85,10 @@ public static class Projection
                             Typography.Checkbox, TaskOffset: taskStart));
                         break;
                     case LinkInline link:
-                        Inline(link, size, bold, italic, strike, link.Url);
+                        Inline(link, size, bold, italic, strike, link.Url, renderBreakTags);
                         break;
                     case ContainerInline nested:
-                        Inline(nested, size, bold, italic, strike, linkUrl);
+                        Inline(nested, size, bold, italic, strike, linkUrl, renderBreakTags);
                         break;
                     default:
                         if (node.Span.Start >= 0 && node.Span.End < source.Length)
@@ -96,6 +103,9 @@ public static class Projection
                 output[i] = output[i] with { Strike = output[i].Strike || strike, LinkUrl = output[i].LinkUrl ?? linkUrl };
             }
         }
+        bool IsTagBreak(DisplayUnit unit) => unit.Text == "\n" &&
+            unit.End - unit.Start >= 4 && source[unit.Start] == '<';
+
         // List container spans can include trailing blank lines. Measure the
         // source gap from the final content block so those lines are not lost.
         int ContentEnd(Block block)
@@ -180,7 +190,8 @@ public static class Projection
                         {
                             var saved = output.ToArray(); output.Clear();
                             foreach (var paragraph in cell.OfType<LeafBlock>())
-                                if (paragraph.Inline is not null) Inline(paragraph.Inline, Typography.Body, row.IsHeader);
+                                if (paragraph.Inline is not null)
+                                    Inline(paragraph.Inline, Typography.Body, row.IsHeader, renderBreakTags: true);
                             // Pipe-table parsing may include the leading cell space in
                             // inline spans. Align visible literals with their source text.
                             for (var i = 0; i < output.Count; i++)
@@ -218,7 +229,7 @@ public static class Projection
                 }
                 else if (block is LeafBlock { Inline: not null } leaf)
                     Inline(leaf.Inline, block is HeadingBlock h ? (32 - h.Level * 2) * Typography.RichScale : Typography.Body,
-                        block is HeadingBlock || block is DefinitionTerm);
+                        block is HeadingBlock || block is DefinitionTerm, renderBreakTags: block is ParagraphBlock);
                 else if (block is FencedCodeBlock d2 && D2Renderer.IsD2(d2))
                     output.Add(new("", block.Span.Start, block.Span.End + 1, D2Code: D2Renderer.Code(d2)));
                 else if (block is CodeBlock code)
@@ -268,14 +279,23 @@ public static class Projection
                 if (block is LeafBlock && prefix.Length > 0)
                 {
                     for (var i = output.Count - 1; i >= contentStart; i--)
-                        if (i == contentStart || output[i - 1].Text.EndsWith('\n'))
-                            output.InsertRange(i, PrefixUnits(prefix, output[i].Start));
+                    {
+                        var offset = output[i].Start;
+                        if (i > contentStart && IsTagBreak(output[i - 1]))
+                            output.Insert(i, new(prefix, offset, offset));
+                        else if (i == contentStart || output[i - 1].Text.EndsWith('\n'))
+                            output.InsertRange(i, PrefixUnits(prefix, offset));
+                    }
                 }
                 // Horizontal rules already reserve and terminate one visual line
                 // in RichTextLayout. Another newline would add a synthetic blank.
                 // D2 objects reserve complete lines in RichTextLayout as well.
                 // Code lines and nested blocks also already terminate their output.
-                if (output.Count > 0 && !output[^1].Rule && output[^1].D2Code is null && !output[^1].Text.EndsWith('\n'))
+                // A trailing HTML break starts a new line within the paragraph.
+                // The block still needs its own terminator before a following block.
+                if (output.Count > 0 && !output[^1].Rule && output[^1].D2Code is null &&
+                    (!output[^1].Text.EndsWith('\n') ||
+                     block is ParagraphBlock && output.Count > contentStart && IsTagBreak(output[^1])))
                     Add("\n", Math.Min(source.Length, block.Span.End + 1));
                 if ((block is HeadingBlock { IsSetext: false, Level: <= 3 } ||
                     block is ListBlock && blocks is not ListItemBlock) && output.Count > contentStart)

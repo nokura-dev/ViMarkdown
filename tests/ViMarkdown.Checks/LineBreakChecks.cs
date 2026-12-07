@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Input;
 using ViMarkdown;
 
 internal static class LineBreakChecks
@@ -50,5 +51,57 @@ internal static class LineBreakChecks
                     "原文改行をまたぐ上下移動");
             }
 
+        foreach (var (source, expected) in new[]
+        {
+            ("上段<br>下段", "上段\n下段"),
+            ("- 上段<BR/>下段", "• 上段\n    下段"),
+            ("3. 上段<br />下段", "3. 上段\n    下段"),
+            ("> 上段<br>下段", "│  上段\n│  下段"),
+            ("| 上段<br>下段 |\n| --- |\n| 上段<br />下段 |", "上段\n下段")
+        })
+        {
+            var units = Projection.Build(source);
+            var table = units.FirstOrDefault(unit => unit.Table is not null)?.Table;
+            var runs = table is null ? new[] { units } : table.SelectMany(row => row);
+            foreach (var run in runs)
+            {
+                check(string.Concat(run.Select(unit => unit.Text)).StartsWith(expected, StringComparison.Ordinal),
+                    $"改行後の表示と継続行の接頭辞 {source}");
+                var lineBreak = run.Single(unit => unit.Text == "\n" && unit.Start < source.Length &&
+                    source[unit.Start] == '<');
+                check(source[lineBreak.Start..lineBreak.End].StartsWith("<br", StringComparison.OrdinalIgnoreCase) &&
+                    source[lineBreak.End - 1] == '>' && source[lineBreak.End..].StartsWith("下段", StringComparison.Ordinal),
+                    $"改行がタグ全体の原文範囲に対応する {source}");
+                using var layout = new RichTextLayout(units, 1000);
+                var first = lineBreak.Start - "上段".Length;
+                var next = layout.CaretBounds(lineBreak.End);
+                check(next.Y > layout.CaretBounds(first).Y &&
+                    layout.HitTest(new Point(next.X + 0.1, next.Center.Y)) == lineBreak.End &&
+                    layout.SelectionBounds(first, lineBreak.End + "下段".Length).Select(rect => rect.Y).Distinct().Count() == 2,
+                    $"クリックと選択範囲が改行後の表示位置に対応する {source}");
+            }
+        }
+
+        foreach (var (source, literal) in new[]
+        {
+            ("A \\<br> B", "<br>"), ("A `<br>` B", "<br>"), ("A &lt;br&gt; B", "&lt;br&gt;"),
+            ("# A<br>B", "<br>"), ("```\nA<br>B\n```", "<br>")
+        })
+            check(string.Concat(Projection.Build(source).Select(unit => unit.Text)).Contains(literal),
+                $"エスケープ、コード、見出しのタグは文字として表示する {source}");
+        check(string.Concat(Projection.Build("A<br>\n\nB").Select(unit => unit.Text)).StartsWith("A\n\n"),
+            "段落末尾のタグは段落の区切りに加えて改行する");
+
+        using var session = new EditorSession();
+        const string paragraphWithTag = "上<br>下";
+        session.Reset(paragraphWithTag);
+        var firstLine = session.Rich.CaretBounds.Y;
+        session.Key(PhysicalKey.J);
+        check(session.Rich.Caret == 5 && session.Rich.CaretBounds.Y > firstLine && session.Rich.SelectionRanges is null,
+            "ノーマルモードのjでタグの直後へ表示行を移動する");
+        session.Key(PhysicalKey.K);
+        session.Keys("vj");
+        check(session.Rich.SelectionRanges is [(0, 6)] && session.Rich.Caret == 5 && session.Rich.CaretBounds.Y > firstLine &&
+            session.Editor.Text == paragraphWithTag, "ビジュアルモードで改行をまたいで選択し、原文を保持する");
     }
 }
