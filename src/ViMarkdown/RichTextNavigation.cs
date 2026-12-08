@@ -131,7 +131,8 @@ public sealed partial class RichTextLayout
             foreach (var (cell, bounds) in obj.Cells)
                 if (bounds.Contains(new Point(point.X, point.Y - top)))
                     return cell.HitTestCell(point - CellOrigin(obj, cell, bounds));
-            return point.X < _width / 2 ? obj.Unit.Start : obj.Unit.End;
+            var width = obj.TableSize.Width > 0 ? obj.TableSize.Width : _width;
+            return point.X < width / 2 ? obj.Unit.Start : obj.Unit.End;
         }
         var hit = Layout.HitTestPoint(new Point(point.X, RawY(point.Y)));
         return ToSourceOffset(hit.TextPosition, hit.CharacterHit.TrailingLength > 0);

@@ -15,13 +15,19 @@ public sealed partial class RichTextLayout
         var cells = new List<(RichTextLayout Layout, Rect Rect)>();
         Bitmap? bitmap = null;
         var imageSize = default(Size);
+        var tableSize = default(Size);
+        double minimumTableWidth = 0;
         double height = 84;
         string? error = null;
         var pending = false;
         if (unit.Table is { Count: > 0 } rows)
         {
             var columns = Math.Max(1, rows.Max(r => r.Count));
-            var cellWidth = _width / columns;
+            minimumTableWidth = columns * (CellPaddingX * 2 + Typography.Body);
+            var tableWidth = _width;
+            if (_tableWidths?.TryGetValue(unit.Start, out var temporaryWidth) == true)
+                tableWidth = Math.Clamp(temporaryWidth, Math.Min(minimumTableWidth, _width), _width);
+            var cellWidth = tableWidth / columns;
             height = 0;
             foreach (var row in rows)
             {
@@ -31,6 +37,7 @@ public sealed partial class RichTextLayout
                     cells.Add((layouts[i], new Rect(i * cellWidth, height, cellWidth, rowHeight)));
                 height += rowHeight;
             }
+            tableSize = new Size(tableWidth, height);
         }
         else if (unit.Rule) height = objectLineHeight;
         else
@@ -64,7 +71,7 @@ public sealed partial class RichTextLayout
         var objectLines = (int)Math.Ceiling(height / objectLineHeight);
         if (error is null && bitmap is null)
             height = objectLines * objectLineHeight;
-        return (new(unit, offset, height, bitmap, imageSize, cells, error, pending), objectLines);
+        return (new(unit, offset, height, bitmap, imageSize, cells, error, pending, tableSize, minimumTableWidth), objectLines);
     }
 
     public DisplayUnit? ImageAt(Point point)
@@ -86,11 +93,19 @@ public sealed partial class RichTextLayout
         return null;
     }
 
-    public IEnumerable<(int Offset, Rect Bounds)> ResizableImages()
+    internal readonly record struct ResizeTarget(int Offset, Rect Bounds, bool IsTable, double MinimumWidth);
+
+    internal IEnumerable<ResizeTarget> ResizableObjects()
     {
         foreach (var obj in _objects)
-            if (obj.Image is not null && obj.Error is null &&
+        {
+            if (obj.TableSize.Width > 0)
+                yield return new ResizeTarget(obj.Unit.Start, new Rect(new Point(0, obj.Top), obj.TableSize),
+                    IsTable: true, MinimumWidth: obj.MinimumTableWidth);
+            else if (obj.Image is not null && obj.Error is null &&
                 (obj.Unit.ImageUrl is not null || obj.Unit.D2Code is not null))
-                yield return (obj.Unit.Start, new Rect(new Point(ImageLeftPadding, obj.Top), obj.ImageSize));
+                yield return new ResizeTarget(obj.Unit.Start, new Rect(new Point(ImageLeftPadding, obj.Top), obj.ImageSize),
+                    IsTable: false, MinimumWidth: 32);
+        }
     }
 }

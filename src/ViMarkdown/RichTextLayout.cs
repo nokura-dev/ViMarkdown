@@ -15,13 +15,14 @@ public sealed partial class RichTextLayout : IDisposable
     private record MappedUnit(DisplayUnit Unit, int Start, int Length);
     private readonly List<MappedUnit> _mapping = [];
     private sealed record ObjectLayout(DisplayUnit Unit, int Offset, double Height, Bitmap? Image, Size ImageSize,
-        List<(RichTextLayout Layout, Rect Rect)> Cells, string? Error, bool Pending)
+        List<(RichTextLayout Layout, Rect Rect)> Cells, string? Error, bool Pending, Size TableSize, double MinimumTableWidth)
     {
         public double Top { get; set; }
     }
     private readonly List<ObjectLayout> _objects = [];
     private readonly double _width;
     private readonly IReadOnlyDictionary<int, double>? _imageWidths;
+    private readonly IReadOnlyDictionary<int, double>? _tableWidths;
     private const double CellPaddingX = 8;
     private const double CellPaddingY = 4;
     private const double ImageLeftPadding = 4;
@@ -36,10 +37,11 @@ public sealed partial class RichTextLayout : IDisposable
 
     public RichTextLayout(IReadOnlyList<DisplayUnit> units, double width, Func<string, byte[]?>? imageResolver = null, double lineHeight = double.NaN,
         Func<string, D2Result?>? d2Resolver = null, TextAlignment alignment = TextAlignment.Left,
-        IReadOnlyDictionary<int, double>? imageWidths = null)
+        IReadOnlyDictionary<int, double>? imageWidths = null, IReadOnlyDictionary<int, double>? tableWidths = null)
     {
         _width = Math.Max(1, width);
         _imageWidths = imageWidths;
+        _tableWidths = tableWidths;
         // Let each text line follow its font metrics (including headings and
         // fallback fonts). Object placeholders use the same body-line metrics.
         using var bodyLine = new TextLayout(" ", Typography.BodyTypeface, Typography.Body, WorkspaceColors.Text,
