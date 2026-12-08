@@ -1,11 +1,11 @@
-Version: 1.3.0-dev.4
+Version: 1.3.0-dev.5
 Runtime: win-x64
-Source commit: c7f0d6fb61989203847c5496bed3d8b01f701c98
-Source: https://github.com/nokura-dev/ViMarkdown/tree/c7f0d6fb61989203847c5496bed3d8b01f701c98
+Source commit: a30f9e43add082a2e08e59990a2355a4c0c5db4f
+Source: https://github.com/nokura-dev/ViMarkdown/tree/a30f9e43add082a2e08e59990a2355a4c0c5db4f
 Build date: 2026-12-08 (Asia/Tokyo)
 Build host: macOS ARM64
-D2: v0.9.0
-Build: self-contained .NET 10 Release
+D2: v0.9.0 (official archive SHA-256 verified)
+Build: self-contained .NET 10.0.13 Release
 Tests: skipped for this build and publication
 Validation: ZIP integrity, SHA-256, architecture, and bundled files checked
 Cross-build: Windows x64 built on macOS ARM64
