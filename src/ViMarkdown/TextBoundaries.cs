@@ -7,7 +7,27 @@ namespace ViMarkdown;
 public static class TextBoundaries
 {
     public static int Next(string text, int offset)
-        => StringInfo.ParseCombiningCharacters(text).FirstOrDefault(x => x > offset, text.Length);
+        => new GraphemeBoundaries(text).Next(offset);
     public static int Previous(string text, int offset)
-        => StringInfo.ParseCombiningCharacters(text).LastOrDefault(x => x < offset, 0);
+        => new GraphemeBoundaries(text).Previous(offset);
+}
+
+internal sealed class GraphemeBoundaries(string text)
+{
+    private readonly int[] _starts = StringInfo.ParseCombiningCharacters(text);
+    private readonly int _length = text.Length;
+
+    public int Next(int offset)
+    {
+        var index = Array.BinarySearch(_starts, offset);
+        var next = index >= 0 ? index + 1 : ~index;
+        return next < _starts.Length ? _starts[next] : _length;
+    }
+
+    public int Previous(int offset)
+    {
+        var index = Array.BinarySearch(_starts, offset);
+        var previous = (index >= 0 ? index : ~index) - 1;
+        return previous >= 0 ? _starts[previous] : 0;
+    }
 }

@@ -33,32 +33,74 @@ public static class DiagramStructure
     }
 
     public static bool IsContainer(DiagramRectangle s)=>s.Kind is "container" or "horizontal-lanes" or "vertical-lanes";
-    public static IEnumerable<string> Ancestors(DiagramDocument d,DiagramRectangle s)
+    internal static Func<string, DiagramRectangle?> IndexShapes(DiagramDocument document)
     {
-        var pending=new Stack<string>();var seen=new HashSet<string>();
-        if(s.ParentId is {} p)pending.Push(p);if(s.GroupId is {} g)pending.Push(g);
-        while(pending.Count>0)
+        // Keep the index local to an operation because the editor mutates the document.
+        var shapes = new Dictionary<string, DiagramRectangle>(document.Shapes.Count, StringComparer.Ordinal);
+        foreach (var shape in document.Shapes) shapes.TryAdd(shape.Id, shape);
+        return id => shapes.GetValueOrDefault(id);
+    }
+
+    public static IEnumerable<string> Ancestors(DiagramDocument document, DiagramRectangle shape)
+        => Ancestors(shape, id => document.Shapes.FirstOrDefault(s => s.Id == id));
+
+    internal static IEnumerable<string> Ancestors(DiagramRectangle shape, Func<string, DiagramRectangle?> findShape)
+    {
+        if (shape.ParentId is null && shape.GroupId is null) yield break;
+        var pending = new Stack<string>();
+        var seen = new HashSet<string>();
+        void PushParents(DiagramRectangle item)
         {
-            var id=pending.Pop();if(!seen.Add(id))continue;yield return id;
-            if(d.Shapes.FirstOrDefault(x=>x.Id==id) is not {} parent)continue;
-            if(parent.ParentId is {} a)pending.Push(a);if(parent.GroupId is {} b)pending.Push(b);
+            if (item.ParentId is { } parent) pending.Push(parent);
+            if (item.GroupId is { } group) pending.Push(group);
+        }
+        PushParents(shape);
+        while (pending.Count > 0)
+        {
+            var id = pending.Pop();
+            if (!seen.Add(id)) continue;
+            yield return id;
+            if (findShape(id) is { } parent) PushParents(parent);
         }
     }
     public static List<DiagramRectangle> Closure(DiagramDocument d,IEnumerable<string> roots)
     {
-        var ids=roots.ToHashSet();var result=d.Shapes.Where(s=>ids.Contains(s.Id) || Ancestors(d,s).Any(ids.Contains)).ToList();return result;
+        var ids = roots.ToHashSet();
+        var findShape = IndexShapes(d);
+        return d.Shapes.Where(s => ids.Contains(s.Id) || Ancestors(s, findShape).Any(ids.Contains)).ToList();
     }
-    public static bool Visible(DiagramDocument d,DiagramRectangle s)=>!Ancestors(d,s).Any(id=>d.Shapes.Any(p=>p.Id==id && p.Collapsed));
-    public static DiagramRectangle? Representative(DiagramDocument d,string? id)
+    public static bool Visible(DiagramDocument document, DiagramRectangle shape)
+        => Visible(shape, id => document.Shapes.FirstOrDefault(s => s.Id == id));
+
+    internal static bool Visible(DiagramRectangle shape, Func<string, DiagramRectangle?> findShape)
+        => !Ancestors(shape, findShape).Any(id => findShape(id)?.Collapsed == true);
+
+    public static DiagramRectangle? Representative(DiagramDocument document, string? id)
+        => Representative(id, key => document.Shapes.FirstOrDefault(s => s.Id == key));
+
+    internal static DiagramRectangle? Representative(string? id, Func<string, DiagramRectangle?> findShape)
     {
-        var s=d.Shapes.FirstOrDefault(x=>x.Id==id);if(s is null)return null;
-        return Ancestors(d,s).Select(a=>d.Shapes.First(x=>x.Id==a)).LastOrDefault(p=>p.Collapsed) ?? s;
+        if (id is null || findShape(id) is not { } shape) return null;
+        var representative = shape;
+        foreach (var ancestor in Ancestors(shape, findShape))
+        {
+            var parent = findShape(ancestor) ?? throw new InvalidOperationException("図面の親図形が見つかりません。");
+            if (parent.Collapsed) representative = parent;
+        }
+        return representative;
     }
-    public static bool Visible(DiagramDocument d,DiagramConnector c)
+    public static bool Visible(DiagramDocument document, DiagramConnector connector)
+        => Visible(connector, id => document.Shapes.FirstOrDefault(s => s.Id == id));
+
+    internal static bool Visible(DiagramConnector connector, Func<string, DiagramRectangle?> findShape)
     {
-        var a=Representative(d,c.Start.ShapeId);var b=Representative(d,c.End.ShapeId);
-        return !(c.Start.ShapeId!=c.End.ShapeId && a is not null && a.Id==b?.Id);
+        var start = Representative(connector.Start.ShapeId, findShape);
+        var end = Representative(connector.End.ShapeId, findShape);
+        return Visible(connector, start, end);
     }
+
+    internal static bool Visible(DiagramConnector connector, DiagramRectangle? start, DiagramRectangle? end)
+        => connector.Start.ShapeId == connector.End.ShapeId || start is null || start.Id != end?.Id;
     public static Rect DisplayBounds(DiagramRectangle s)=>new(s.X,s.Y,s.Width,s.Collapsed ? Math.Min(HeaderHeight,s.Height) : s.Height);
     public static double[] LaneExtents(DiagramRectangle s)
     {
@@ -74,14 +116,17 @@ public static class DiagramStructure
     public static bool Validate(DiagramDocument d)
     {
         if(d.Shapes.Any(s=>s.LaneTitles is null))return false;
+        var findShape = IndexShapes(d);
         foreach(var s in d.Shapes)
         {
             if(s.Collapsed && !IsContainer(s))return false;
             if(s.LaneSizes is null || s.LaneSizes.Count!=0 && s.LaneSizes.Count!=s.LaneTitles.Count || s.LaneSizes.Any(v=>!double.IsFinite(v) || v<=0 || v>8192))return false;
             if(s.LaneTitles.Count>20)return false;
-            if(s.ParentId is {} parent && (d.Shapes.FirstOrDefault(p=>p.Id==parent) is not {} p || !IsContainer(p) || s.LaneIndex<0 || s.LaneIndex>=(p.Kind=="container" ? 1 : Math.Max(1,p.LaneTitles.Count))))return false;
-            if(s.GroupId is {} group && d.Shapes.FirstOrDefault(g=>g.Id==group)?.Kind!="group")return false;
-            if(Ancestors(d,s).Contains(s.Id) || Ancestors(d,s).Count()>16)return false;
+            if(s.ParentId is {} parent && (findShape(parent) is not {} p || !IsContainer(p) || s.LaneIndex<0 || s.LaneIndex>=(p.Kind=="container" ? 1 : Math.Max(1,p.LaneTitles.Count))))return false;
+            if(s.GroupId is {} group && findShape(group)?.Kind!="group")return false;
+            var ancestorCount = 0;
+            foreach (var ancestor in Ancestors(s, findShape))
+                if (ancestor == s.Id || ++ancestorCount > 16) return false;
             if(s.AssetId is {} image && (s.Kind!="image" || !d.Assets.ContainsKey(image)))return false;
             if(s.Kind=="image" && s.AssetId is null)return false;
             if(s.Kind is "horizontal-lanes" or "vertical-lanes" && (s.LaneTitles.Count<1 || s.LaneTitles.Count>20))return false;

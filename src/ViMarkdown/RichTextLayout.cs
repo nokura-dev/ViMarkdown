@@ -12,7 +12,10 @@ namespace ViMarkdown;
 // resolved by Avalonia rather than by independently positioned characters.
 public sealed partial class RichTextLayout : IDisposable
 {
-    private record MappedUnit(DisplayUnit Unit, int Start, int Length);
+    private sealed record MappedUnit(DisplayUnit Unit, int Start, int Length, int SourceLimit)
+    {
+        public int End => Start + Length;
+    }
     private readonly List<MappedUnit> _mapping = [];
     private sealed record ObjectLayout(DisplayUnit Unit, int Offset, double Height, Bitmap? Image, Size ImageSize,
         List<(RichTextLayout Layout, Rect Rect)> Cells, string? Error, bool Pending, Size TableSize, double MinimumTableWidth)
@@ -29,6 +32,7 @@ public sealed partial class RichTextLayout : IDisposable
     public string Text { get; }
     public TextLayout Layout { get; }
     private readonly int[] _lineOffsets;
+    private readonly double[] _rawLineTops;
     private readonly double[] _lineTops;
     private readonly double[] _lineShifts;
     private readonly double[] _lineHeights;
@@ -37,7 +41,8 @@ public sealed partial class RichTextLayout : IDisposable
 
     public RichTextLayout(IReadOnlyList<DisplayUnit> units, double width, Func<string, byte[]?>? imageResolver = null, double lineHeight = double.NaN,
         Func<string, D2Result?>? d2Resolver = null, TextAlignment alignment = TextAlignment.Left,
-        IReadOnlyDictionary<int, double>? imageWidths = null, IReadOnlyDictionary<int, double>? tableWidths = null)
+        IReadOnlyDictionary<int, double>? imageWidths = null, IReadOnlyDictionary<int, double>? tableWidths = null,
+        TextWrapping wrapping = TextWrapping.Wrap)
     {
         _width = Math.Max(1, width);
         _imageWidths = imageWidths;
@@ -52,6 +57,7 @@ public sealed partial class RichTextLayout : IDisposable
         var exactHeightBlocks = new List<(int UnitIndex, double Height, int FollowingLinesToTrim)>();
         DisplayUnit? previousStyle = null;
         var styleStart = 0;
+        var sourceLimit = int.MinValue;
         void FinishStyle()
         {
             if (previousStyle is null || text.Length == styleStart) return;
@@ -77,7 +83,7 @@ public sealed partial class RichTextLayout : IDisposable
                 if (text.Length > 0 && text[^1] != '\n') text.Append('\n');
                 var (obj, objectLines) = CreateObjectLayout(unit, text.Length, objectLineHeight, imageResolver, lineHeight, d2Resolver);
                 if (obj.Error is not null)
-                    exactHeightBlocks.Add((_mapping.Count, obj.Height, obj.Pending ? 0 : int.MaxValue));
+                    exactHeightBlocks.Add((_mapping.Count, obj.Height, 0));
                 else if (obj.Image is not null)
                     // A Markdown image can be followed by a newline that the
                     // image's reserved lines already provide. D2 has its own terminator.
@@ -92,13 +98,21 @@ public sealed partial class RichTextLayout : IDisposable
                 styleStart = text.Length;
             }
             var displayed = unit.Text == "\t" ? "    " : unit.Text;
-            _mapping.Add(new(unit, text.Length, displayed.Length));
+            // Synthetic units can refer backwards. A prefix maximum lets the
+            // caret find the first matching unit without sorting the projection.
+            sourceLimit = Math.Max(sourceLimit, unit.End > unit.Start ? unit.End - 1 : unit.Start);
+            var mapped = new MappedUnit(unit, text.Length, displayed.Length, sourceLimit);
+            _mapping.Add(mapped);
+            if (unit.Code && !unit.CodeBlockStart.HasValue) _inlineCode.Add(mapped);
+            if (unit.TaskOffset.HasValue) _checkboxes.Add(mapped);
+            if (unit.HeadingRuleThickness > 0) _headingRules.Add(mapped);
+            if (unit.LinkUrl is not null || unit.TaskOffset.HasValue) _interactiveUnits.Add(mapped);
             text.Append(displayed);
         }
         FinishStyle();
         Text = text.ToString();
         Layout = new TextLayout(Text, Typography.BodyTypeface, Typography.Body, WorkspaceColors.Text,
-            textWrapping: TextWrapping.Wrap, maxWidth: Math.Max(1, width), lineHeight: lineHeight, textAlignment: alignment,
+            textWrapping: wrapping, maxWidth: _width, lineHeight: lineHeight, textAlignment: alignment,
             textStyleOverrides: styles);
         var lines = Layout.TextLines;
         _lineOffsets = lines.Select(line => line.FirstTextSourceIndex).ToArray();
@@ -130,6 +144,7 @@ public sealed partial class RichTextLayout : IDisposable
                 next += item.Length;
             }
         }
+        _rawLineTops = new double[lines.Count];
         _lineTops = new double[lines.Count];
         _lineShifts = new double[lines.Count];
         var spacing = new double[lines.Count];
@@ -141,6 +156,7 @@ public sealed partial class RichTextLayout : IDisposable
         double top = 0, shift = 0;
         for (var i = 0; i < lines.Count; i++)
         {
+            _rawLineTops[i] = top;
             _lineTops[i] = top + shift;
             _lineShifts[i] = shift;
             top += lines[i].Height;
@@ -172,11 +188,16 @@ public sealed partial class RichTextLayout : IDisposable
     private IEnumerable<Rect> TextRangeBounds(int start, int length)
         => Layout.HitTestTextRange(start, length).Select(rect =>
         {
-            var index = 0;
-            double top = 0;
-            while (index + 1 < Layout.TextLines.Count && top + Layout.TextLines[index].Height <= rect.Y + .001)
-                top += Layout.TextLines[index++].Height;
-            return rect.Translate(new Vector(0, _lineShifts[index]));
+            // Empty or zero-height lines may share a top. Use the last
+            // matching raw line, as Avalonia's range coordinates are unshifted.
+            int low = 0, high = _rawLineTops.Length - 1;
+            while (low < high)
+            {
+                var middle = low + (high - low + 1) / 2;
+                if (_rawLineTops[middle] <= rect.Y + .001) low = middle;
+                else high = middle - 1;
+            }
+            return rect.Translate(new Vector(0, _lineShifts[low]));
         });
 
     private double RawY(double y)

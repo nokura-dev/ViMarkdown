@@ -7,6 +7,7 @@ internal static class DiagramStructureChecks
     public static void Run(Action<bool,string> check)
     {
         using var fixture=new DiagramTestSession();fixture.Open();var e=fixture.Editor;var canvas=DiagramInteraction.Canvas(e);
+        DiagramInteraction.Do(canvas, "SetZoom", 1d, default(Point));
         DiagramInteraction.Do(canvas,"AddShape","rectangle",(Point?)new Point(80,100));
         DiagramInteraction.Do(canvas,"AddShape","rectangle",(Point?)new Point(260,100));
         DiagramInteraction.Do(canvas,"SelectAll");DiagramInteraction.Do(canvas,"GroupSelected");var doc=DiagramTestSession.Document(e);
@@ -90,11 +91,7 @@ internal static class DiagramStructureChecks
             DiagramInteraction.Do(canvas,"ReplaceContents",diagram);DiagramTestSession.Pump();Select(e,lane.Id);
             var beforeResize=DiagramTestSession.Document(e).ToJson();
             var shapeStates=diagram.Shapes.Skip(1).Select(shape=>(shape.Id,shape.X,shape.Y,shape.Width,shape.Height,shape.LaneIndex)).ToArray();
-            Avalonia.Point EditorPoint(Point world)
-            {
-                var zoom=DiagramInteraction.Get<double>(canvas,"Zoom");var pan=DiagramInteraction.Get<Vector>(canvas,"Pan");
-                return canvas.TranslatePoint(new Point(world.X*zoom+pan.X,world.Y*zoom+pan.Y),e)!.Value;
-            }
+            Point EditorPoint(Point world) => DiagramInteraction.EditorPoint(e, world);
             var laneCorner=new Point(lane.X+lane.Width,lane.Y+lane.Height);
             e.MouseDown(EditorPoint(laneCorner),Avalonia.Input.MouseButton.Left,Avalonia.Input.RawInputModifiers.Alt);
             foreach(var amount in new[]{30,90,180,45})
@@ -121,9 +118,8 @@ internal static class DiagramStructureChecks
             DiagramInteraction.Do(canvas,"NudgeSelection",10d,10d);
             check(DiagramTestSession.Document(e).ToJson()==unchanged && DiagramTestSession.Field<System.Collections.ICollection>(canvas,"_undo").Count==history,"異なるレーンのキー移動で内容・履歴を変更しない: "+horizontal);
             check(DiagramTestSession.Field<Avalonia.Controls.TextBlock>(e,"_status").Text=="異なるレーン・スイムレーン・コンテナに属する図形はまとめて移動できません","抑制理由を表示: "+horizontal);
-            var zoom=DiagramInteraction.Get<double>(canvas,"Zoom");var pan=DiagramInteraction.Get<Vector>(canvas,"Pan");
             var start=new Point(140,140);var end=start+new Vector(20,20);
-            DiagramInteraction.Drag(e,new Point(start.X*zoom+pan.X,start.Y*zoom+pan.Y),new Point(end.X*zoom+pan.X,end.Y*zoom+pan.Y),Avalonia.Input.RawInputModifiers.Alt);
+            DiagramInteraction.Drag(e,start,end,Avalonia.Input.RawInputModifiers.Alt);
             check(DiagramTestSession.Document(e).ToJson()==unchanged && DiagramInteraction.Get<int>(canvas,"SelectionCount")==2,"実ドラッグを抑制して複数選択は保持: "+horizontal);
             check(DiagramDocument.FromJson((string)DiagramInteraction.Do(canvas,"CopySelection")!).Shapes.Count==2,"異なるレーンのコピーを維持: "+horizontal);
             Select(e,owner.Id);check(!(bool)DiagramInteraction.Do(canvas,"HasCrossLaneSelection")!,"スイムレーン全体の移動は許可: "+horizontal);

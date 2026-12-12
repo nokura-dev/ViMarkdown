@@ -1,11 +1,14 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
+using System.Reflection;
 using ViMarkdown;
 
 internal static class MarkdownSyntaxChecks
@@ -34,11 +37,17 @@ internal static class MarkdownSyntaxChecks
         var linkRect = layout.CaretBounds(link.Start);
         check(layout.InteractiveAt(new Point(linkRect.X + 2, linkRect.Center.Y))?.LinkUrl == link.LinkUrl, "リンクの当たり判定");
         const string aligned = "| a | b | c |\n| :--- | :---: | ---: |\n| x | y | z |";
-        using var alignedLayout = new RichTextLayout(Projection.Build(aligned), 900);
+        var widths = new Dictionary<int, double> { [0] = 360 };
+        using var alignedLayout = new RichTextLayout(Projection.Build(aligned), 900, tableWidths: widths);
+        const string reversed = "| a | b | c |\n| ---: | :---: | :--- |\n| x | y | z |";
+        using var reversedLayout = new RichTextLayout(Projection.Build(reversed), 900, tableWidths: widths);
         var left = alignedLayout.CaretBounds(aligned.LastIndexOf('x'));
         var center = alignedLayout.CaretBounds(aligned.LastIndexOf('y'));
         var right = alignedLayout.CaretBounds(aligned.LastIndexOf('z'));
-        check(left.X < 20 && center.X > 420 && right.X > 860, $"列配置が実際のセル描画位置に反映 {left.X}, {center.X}, {right.X}");
+        check(left.X < reversedLayout.CaretBounds(reversed.LastIndexOf('x')).X &&
+            Math.Abs(center.X - reversedLayout.CaretBounds(reversed.LastIndexOf('y')).X) < .01 &&
+            right.X > reversedLayout.CaretBounds(reversed.LastIndexOf('z')).X,
+            "幅を広げた表の余白内で列の左・中央・右揃えを維持");
         check(alignedLayout.HitTest(new Point(right.X + .1, right.Center.Y)) == aligned.LastIndexOf('z'), "右寄せセルのクリックと原文位置");
         check(alignedLayout.TryMoveInTable(aligned.IndexOf('a'), 1, true, out var below) && below == aligned.LastIndexOf('x'),
         "表のj移動は区切り行を飛ばして同じ列へ移動");
@@ -100,5 +109,89 @@ internal static class MarkdownSyntaxChecks
         editor.Document.UndoStack.Redo();
         check(editor.Document.Text == "- [x] task", "チェック状態の変更をRedo");
         check(units.Any(u => u.Code && u.Text == "v"), "言語指定付きコードは等幅表示");
+        CheckLinkTargets(check);
+        CheckTableResize(aligned, check);
+    }
+
+    private static void CheckLinkTargets(Action<bool, string> check)
+    {
+        var resolve = typeof(RichSurface).Assembly.GetType("ViMarkdown.MarkdownLinkLauncher")!.GetMethod("TryResolve")!;
+        Uri? Resolve(string url)
+        {
+            object?[] args = [url, null];
+            return (bool)resolve.Invoke(null, args)! ? (Uri)args[1]! : null;
+        }
+
+        check(Resolve("https://example.test/notes")?.Scheme == "https" &&
+            Resolve("mailto:notes@example.test")?.Scheme == "mailto" && Resolve("notes.md") is null,
+            "ウェブ・メールリンクと相対ファイルパスを区別する");
+        if (OperatingSystem.IsWindows())
+        {
+            check(Resolve(@"Z:\notes\memo#1.md") is { IsFile: true, IsUnc: false } drive &&
+                drive.AbsoluteUri.EndsWith("memo%231.md", StringComparison.Ordinal),
+                "任意のドライブ文字とファイル名中の#を扱う");
+            check(Resolve(@"\\server\share\memo.md") is { IsFile: true, IsUnc: true, Host: "server" },
+                "UNC共有パスをファイルとして扱う");
+        }
+        else
+        {
+            check(Resolve("/tmp/memo#1.md") is { IsFile: true } local && local.LocalPath == "/tmp/memo#1.md",
+                "スキームなしのローカル絶対パスからファイルURIを解決する");
+        }
+    }
+
+    private static void CheckTableResize(string source, Action<bool, string> check)
+    {
+        foreach (var mode in new[] { "ノーマル", "ビジュアル", "プレゼン" })
+        {
+            using var session = new EditorSession();
+            session.Reset(source);
+            var surface = session.Rich;
+            var window = session.Window;
+            double scale = 1;
+            if (mode == "ビジュアル") session.Keys("v");
+            if (mode == "プレゼン")
+            {
+                session.Key(PhysicalKey.F5);
+                var zoom = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetName(button) == "表示倍率を上げる");
+                zoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                scale = 1.25;
+                check(surface.IsPresentation, "プレゼンで倍率を125%に変更して表を操作");
+            }
+
+            Rect TableBounds()
+            {
+                window.UpdateLayout();
+                var layout = typeof(RichSurface).GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface);
+                var targets = (System.Collections.IEnumerable)typeof(RichTextLayout)
+                    .GetMethod("ResizableObjects", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(layout, null)!;
+                var target = targets.Cast<object>().Single();
+                return (Rect)target.GetType().GetProperty("Bounds")!.GetValue(target)!;
+            }
+
+            var before = TableBounds();
+            var availableWidth = surface.Bounds.Width / scale - surface.ContentPadding.Left - surface.ContentPadding.Right;
+            check(before.Left == 0 && before.Width < availableWidth / 2, "短いセルの表は左寄せで内容幅に収まる: " + mode);
+            var handle = surface.ContentOrigin + (before.BottomRight - new Point(4, 4));
+            var point = surface.TranslatePoint(new Point(handle.X * scale, handle.Y * scale), window)!.Value;
+            var end = point + new Vector(80 * scale, 0);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            check(Math.Abs(TableBounds().Width - before.Width - 80) < 1 && session.Editor.Text == source &&
+                !session.Editor.Document.UndoStack.CanUndo, "右下のドラッグで表示幅だけを変更: " + mode);
+            if (mode == "プレゼン")
+            {
+                session.Key(PhysicalKey.Digit0, RawInputModifiers.Control);
+                var presentationScale = typeof(RichSurface)
+                    .GetProperty("PresentationScale", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                check(presentationScale.GetValue(surface) is 1d, "プレゼン中のCtrl+0で倍率を100%へ戻す");
+                session.Key(PhysicalKey.Escape);
+                check(!surface.IsPresentation && session.Editor.Text == source, "プレゼンから原文を維持して編集画面へ復帰");
+            }
+        }
     }
 }

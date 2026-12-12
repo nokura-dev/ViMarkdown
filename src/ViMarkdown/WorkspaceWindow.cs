@@ -88,7 +88,7 @@ public sealed partial class MainWindow
         _pageSortOrder = PageSortOrder.Name;
         if (Enum.TryParse<PageSortOrder>(_store.GetSetting("page-sort"), out var order) && Enum.IsDefined(order))
             _pageSortOrder = order;
-        var items = _store.Items();
+        var items = _store.ItemSummaries();
         if (long.TryParse(_store.GetSetting("note"), out var note) && items.Any(i => i.Id == note && i.IsNote)) _noteId = note;
         if (long.TryParse(_store.GetSetting("active"), out var active) && items.FirstOrDefault(i => i.Id == active && !i.IsNote) is { } item)
         { _noteId = item.NoteId; OpenPage(active); }
@@ -136,20 +136,26 @@ public sealed partial class MainWindow
     private List<NoteChoice> NoteChoices(IEnumerable<WorkspaceItem>? items = null)
     {
         var result = new List<NoteChoice> { new(null, "未分類") };
-        result.AddRange(WorkspaceOrdering.ByName((items ?? _store.Items()).Where(i => i.IsNote)).Select(i => new NoteChoice(i.Id, i.Name)));
+        result.AddRange(WorkspaceOrdering.ByName((items ?? _store.ItemSummaries()).Where(i => i.IsNote)).Select(i => new NoteChoice(i.Id, i.Name)));
         return result;
     }
     private void ReloadLists(bool openTimelinePage = true)
     {
         if (IsDetachedEditor) return;
         var focusedList = _notes.IsKeyboardFocusWithin ? _notes : _pages.IsKeyboardFocusWithin ? _pages : null;
-        var selected = SelectedPageIds();
+        var selected = SelectedPageIds().ToHashSet();
         _rebuilding = true;
         try
         {
-            var items = _store.Items();
-            var matching = items.Where(i => !i.IsNote && TimelinePeriods.Matches(i.UpdatedAt, _timelinePeriod, DateTime.Today)).ToList();
-            var choices = _timelinePeriod == 0 ? NoteChoices(items) : NoteChoices(items).Where(n => matching.Any(p => p.NoteId == n.Id)).ToList();
+            var items = _store.ItemSummaries();
+            var today = DateTime.Today;
+            var matching = items.Where(i => !i.IsNote && TimelinePeriods.Matches(i.UpdatedAt, _timelinePeriod, today)).ToList();
+            var choices = NoteChoices(items);
+            if (_timelinePeriod != 0)
+            {
+                var matchingNotes = matching.Select(page => page.NoteId).ToHashSet();
+                choices.RemoveAll(note => !matchingNotes.Contains(note.Id));
+            }
             if (!choices.Any(n => n.Id == _noteId)) _noteId = choices.FirstOrDefault()?.Id;
             _notes.ItemsSource = choices; _notes.SelectedItem = choices.FirstOrDefault(i => i.Id == _noteId);
             var pages = WorkspaceOrdering.Pages(matching.Where(i => i.NoteId == _noteId), _pageSortOrder).ToList();
@@ -179,7 +185,7 @@ public sealed partial class MainWindow
         CancelPendingCommand(); _commandPrompt = null; _lastVisual = null; _visualKind = 0; _replaceMode = false; _continueInsertUndo = false; _blockInsertStart = null; _blockInsertTargets = null; _ime.Cancel(); _loading = true;
         try
         {
-            var item = _store.Items().FirstOrDefault(i => i.Id == id && !i.IsNote);
+            var item = _store.FindItem(id) is { IsNote: false } page ? page : null;
             _rich.ClearPage();
             foreach (var markdown in _editor.TextArea.TextView.LineTransformers.OfType<LightPlusMarkdown>())
                 markdown.ClearCache();
@@ -208,7 +214,7 @@ public sealed partial class MainWindow
     private bool UpdateAutomaticPageName(long id)
     {
         if (_automaticPageNameId != id) return false;
-        var page = _store.Items().FirstOrDefault(p => p.Id == id);
+        var page = _store.FindItem(id, includeBody: false);
         if (page is null) return false;
         var name = PageNaming.AutomaticName(_pageContent.Text);
         if (string.IsNullOrWhiteSpace(name) || name == page.Name) return false;
@@ -244,7 +250,7 @@ public sealed partial class MainWindow
             if ((renamed || _pageSortOrder != PageSortOrder.Name || _timelinePeriod != 0) && !_rebuilding) ReloadLists();
             else
             {
-                var page = _store.Items().FirstOrDefault(i => i.Id == _activePageId);
+                var page = _store.FindItem(_activePageId, includeBody: false);
                 if (page is not null)
                     foreach (var date in _pages.GetVisualDescendants().OfType<TextBlock>()
                         .Where(t => t.Name == "PageUpdatedAt" && t.Tag is long id && id == page.Id))

@@ -38,7 +38,7 @@ public sealed class DiagramDocument
             !root.TryGetProperty("shapes", out _) || !root.TryGetProperty("connectors", out _) ||
             !root.TryGetProperty("assets", out _))
             throw new FormatException("ViMarkdownの図面データではありません。");
-        var result = JsonSerializer.Deserialize<DiagramDocument>(json, Options)
+        var result = root.Deserialize<DiagramDocument>(Options)
             ?? throw new FormatException("図面データが空です。");
         if(result.SchemaVersion<4 && result.Shapes is not null)
             foreach(var s in result.Shapes)
@@ -68,7 +68,7 @@ public sealed class DiagramDocument
         }
     }
 
-    private void Validate()
+    internal void Validate()
     {
         var shapeIds=Shapes?.Where(s=>s is not null).Select(s=>s.Id).ToHashSet(StringComparer.Ordinal) ?? [];
         if (Format != "ViMarkdown.Diagram" || SchemaVersion is not (1 or 2 or 3 or 4) || Shapes is null || Connectors is null || Assets is null ||
@@ -99,6 +99,10 @@ public sealed class DiagramRectangle
     public double Height { get; set; } = 100;
     [JsonRequired]
     public string Text { get; set; } = "四角形";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StrokeColor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextColor { get; set; }
     public string? GroupId { get; set; }
     public string? ParentId { get; set; }
     public int LaneIndex { get; set; }
@@ -110,6 +114,10 @@ public sealed class DiagramRectangle
     public double Rotation { get; set; }
     public bool FlipHorizontal { get; set; }
     public bool FlipVertical { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CalloutTipX { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? CalloutTipY { get; set; }
     // Fallback for older JSON without a fontSize. The canvas sets the default for new shapes.
     public double FontSize { get; set; } = 10;
     public string HorizontalAlignment { get; set; } = "center";
@@ -120,6 +128,10 @@ public sealed class DiagramRectangle
     [JsonIgnore]
     public bool IsValid => (DiagramShapeLibrary.Find(Kind) is not null || Kind is "group" or "image") && !string.IsNullOrWhiteSpace(Id) && Text is not null &&
         Text.Length <= 10000 && double.IsFinite(Rotation) && Rotation is >= -36000 and <= 36000 &&
+        (StrokeColor is null || DiagramConnector.IsValidColor(StrokeColor)) &&
+        (TextColor is null || DiagramConnector.IsValidColor(TextColor)) &&
+        (CalloutTipX is null || Math.Abs(CalloutTipX.Value) <= DiagramCallout.MaxTipOffset) &&
+        (CalloutTipY is null || Math.Abs(CalloutTipY.Value) <= DiagramCallout.MaxTipOffset) &&
         double.IsFinite(FontSize) && FontSize is >= 6 and <= 200 && HorizontalAlignment is "left" or "center" or "right" &&
         VerticalAlignment is "top" or "center" or "bottom" && double.IsFinite(X) && double.IsFinite(Y) && Math.Abs(X) <= 100000 && Math.Abs(Y) <= 100000 &&
         double.IsFinite(Width) && Width is >= 16 and <= 8192 && double.IsFinite(Height) && Height is >= 16 and <= 8192;

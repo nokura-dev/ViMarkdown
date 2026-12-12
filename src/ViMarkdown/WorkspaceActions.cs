@@ -85,7 +85,7 @@ public sealed partial class MainWindow
             if (ids.Length == 0 || !SaveAllEditors()) return Task.CompletedTask;
             _store.DeleteItems(ids);
             RefreshDetachedPageMetadata();
-            var remaining = _store.Items();
+            var remaining = _store.ItemSummaries();
             if (_activePageId.HasValue && !remaining.Any(i => i.Id == _activePageId)) OpenPage(null);
             if (_noteId.HasValue && !remaining.Any(i => i.Id == _noteId)) _noteId = null;
             ReloadLists();

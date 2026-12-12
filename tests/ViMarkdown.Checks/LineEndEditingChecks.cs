@@ -21,6 +21,25 @@ internal static class LineEndEditingChecks
         }
         session.Reset("abcd", 2); session.Keys("d$"); session.Keys("h");
         check(session.Rich.Caret == 1, "d$の直後のhは1文字だけ戻る");
+        foreach (var keys in new[] { "D", "vD" })
+        {
+            session.Reset("abcd\nnext", 2);
+            session.Keys(keys);
+            check(session.Editor.Text == "ab\nnext" && session.Rich.Caret == 2,
+                keys + "は行末までを削除し、改行と削除開始位置を維持する");
+        }
+        session.Reset("abc", 2);
+        session.Keys("x");
+        check(session.Editor.Text == "ab" && session.Rich.Caret == 2, "末尾のxは削除開始位置を維持する");
+        var register = typeof(ViMarkdown.MainWindow).GetField("_register",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var before = register.GetValue(session.Window);
+        session.Reset("abc");
+        session.Keys("$2");
+        check(session.Rich.Caret == 3, "回数を入力中も行末直後の位置を保つ");
+        session.Keys("x");
+        check(session.Editor.Text == "abc" && Equals(register.GetValue(session.Window), before),
+            "行末直後の2xは本文と削除レジスタを変更しない");
         session.Reset("abcd", 2); session.Keys("c$"); session.Window.KeyTextInput("X");
         check(session.Editor.Text == "abX", "c$は削除位置から挿入");
         session.Key(PhysicalKey.Escape);

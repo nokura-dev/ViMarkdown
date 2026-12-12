@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 
 namespace ViMarkdown;
 
@@ -141,24 +142,66 @@ public sealed partial class DiagramEditorWindow
 
     private async Task CopyShapesAsync(bool cut)
     {
-        if(_clipboardBusy) return;
-        var json=_canvas.CopySelection();
-        if(json is null) return;
-        var copied=DiagramDocument.FromJson(json);
-        var ids=copied.Shapes.Select(s=>s.Id).Concat(copied.Connectors.Select(c=>c.Id)).ToArray();
-        var before=_document.ToJson();
-        _clipboardBusy=true;
+        if (_clipboardBusy) return;
+        _clipboardBusy = true;
         try
         {
-            if(Clipboard is not {} clipboard) throw new InvalidOperationException("クリップボードを利用できません。");
-            var item=DataTransferItem.CreateText("ViMarkdownの図形");item.Set(DiagramClipboardFormat,json);
-            var data=new DataTransfer();data.Add(item);
-            await clipboard.SetDataAsync(data);
+            var json = _canvas.CopySelection();
+            if (json is null) return;
+            if (Clipboard is not { } clipboard)
+                throw new InvalidOperationException("クリップボードを利用できません。");
+
+            var copied = DiagramDocument.FromJson(json);
+            var before = cut ? _document.ToJson() : null;
+            var item = new DataTransferItem();
+            item.Set(DiagramClipboardFormat, json);
+            string? imageError = null;
+            IAsyncDataTransfer? transfer = null;
+            if (cut)
+            {
+                item.SetText("ViMarkdownの図形");
+            }
+            else
+            {
+                try
+                {
+                    var png = DiagramRenderer.RenderPng(copied, scale: 2);
+                    if (OperatingSystem.IsMacOS())
+                        item.Set(DataFormat.CreateBytesPlatformFormat("public.png"), png);
+                    else
+                        transfer = new ClipboardImageData(png, item);
+                }
+                catch (Exception ex)
+                {
+                    imageError = ex.Message;
+                }
+            }
+
+            if (transfer is null)
+            {
+                var data = new DataTransfer();
+                data.Add(item);
+                transfer = data;
+            }
+            try
+            {
+                await clipboard.SetDataAsync(transfer);
+            }
+            catch
+            {
+                transfer.Dispose();
+                throw;
+            }
+
+            if (imageError is not null)
+                _status.Text = "編集用データをコピーしました。画像の作成に失敗しました: " + imageError;
+
             // Never remove a different selection, or edits made while the OS clipboard was busy.
-            if(cut && !_closingApproved && !_editorClosed && _document.ToJson()==before) _canvas.DeleteIds(ids);
+            if (cut && !_closingApproved && !_editorClosed && _document.ToJson() == before)
+                _canvas.DeleteIds(copied.Shapes.Select(s => s.Id).Concat(copied.Connectors.Select(c => c.Id)));
         }
-        catch(Exception ex){_status.Text="図形のコピーに失敗しました: "+ex.Message;}
-        finally{_clipboardBusy=false;}
+        catch (Exception ex) { _status.Text = "図形のコピーに失敗しました: " + ex.Message; }
+        finally { _clipboardBusy = false; }
     }
     private async Task PasteShapesAsync()
     {
@@ -169,8 +212,26 @@ public sealed partial class DiagramEditorWindow
             if(Clipboard is not {} clipboard) throw new InvalidOperationException("クリップボードを利用できません。");
             var json=await clipboard.TryGetValueAsync(DiagramClipboardFormat);
             if(_closingApproved || _editorClosed) return;
-            if(json is null) { _status.Text="貼り付け可能なViMarkdownの図形がありません";return; }
-            _canvas.PasteContents(json);
+            if (json is not null)
+            {
+                _canvas.PasteContents(json);
+                return;
+            }
+
+            var pngFormat = OperatingSystem.IsMacOS() ? "public.png" :
+                OperatingSystem.IsWindows() ? "PNG" : "image/png";
+            var png = await clipboard.TryGetValueAsync(DataFormat.CreateBytesPlatformFormat(pngFormat));
+            if (_closingApproved || _editorClosed) return;
+            using var bitmap = png is not null && png.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+                ? new Bitmap(new MemoryStream(png))
+                : await clipboard.TryGetBitmapAsync();
+            if (_closingApproved || _editorClosed) return;
+            if (bitmap is null)
+            {
+                _status.Text = "貼り付け可能なViMarkdownの図形または画像がありません";
+                return;
+            }
+            _canvas.PasteImage(bitmap);
         }
         catch(Exception ex){_status.Text="図形の貼り付けに失敗しました: "+ex.Message;}
         finally{_clipboardBusy=false;}

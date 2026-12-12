@@ -143,7 +143,12 @@ public sealed partial class MainWindow
             case 'x':
             case 's':
                 if (_mode == EditorMode.Visual) Operate(command == 's' ? 'c' : 'd', VimSelection(), _visualKind);
-                else Operate(command == 's' ? 'c' : 'd', new[] { (_caret, _source.AdvanceInLine(_caret, count)) }, 0);
+                else
+                {
+                    var end = _source.AdvanceInLine(_caret, count);
+                    if (command == 's' || end > _caret)
+                        Operate(command == 's' ? 'c' : 'd', new[] { (_caret, end) }, 0);
+                }
                 break;
             case 'D':
             case 'C':

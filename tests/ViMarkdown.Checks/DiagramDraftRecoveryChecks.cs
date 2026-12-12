@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using ViMarkdown;
 
-internal static class DiagramStep3Checks
+internal static class DiagramDraftRecoveryChecks
 {
     public static void Run(Action<bool, string> check)
     {

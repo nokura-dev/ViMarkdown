@@ -7,14 +7,18 @@ internal sealed class DisplayNavigation
     private readonly Glyph[] _glyphs;
     private readonly int[] _lineStarts;
     private readonly int _sourceLength;
-    private readonly HashSet<int> _carriageReturns;
+    private readonly Dictionary<int, int> _firstStop;
+    private readonly Glyph[][] _lineStops;
+    private readonly int[] _sourceStops;
+    private readonly int[] _caretStops;
 
     public DisplayNavigation(string source, IReadOnlyList<DisplayUnit> units)
     {
         _sourceLength = source.Length;
-        _carriageReturns = Enumerable.Range(0, source.Length).Where(i => source[i] == '\r').ToHashSet();
-        _lineStarts = new[] { 0 }.Concat(Enumerable.Range(0, source.Length)
-            .Where(i => source[i] == '\n').Select(i => i + 1)).ToArray();
+        var lineStarts = new List<int> { 0 };
+        for (var offset = source.IndexOf('\n'); offset >= 0; offset = source.IndexOf('\n', offset + 1))
+            lineStarts.Add(offset + 1);
+        _lineStarts = lineStarts.ToArray();
         var glyphs = new List<Glyph>();
         void Add(IEnumerable<DisplayUnit> items)
         {
@@ -47,6 +51,38 @@ internal sealed class DisplayNavigation
         if (source.EndsWith('\n') && glyphs.All(g => !g.CanStop || g.Offset != source.Length))
             glyphs.Add(new("\n", source.Length, Line(source.Length), true));
         _glyphs = glyphs.ToArray();
+
+        // Motions within a line follow projection order, which may include
+        // duplicate offsets and synthetic separators pointing backwards.
+        _firstStop = new Dictionary<int, int>();
+        var stopsByLine = new List<Glyph>?[_lineStarts.Length];
+        for (var i = 0; i < _glyphs.Length; i++)
+        {
+            var glyph = _glyphs[i];
+            if (!glyph.CanStop) continue;
+            _firstStop.TryAdd(glyph.Offset, i);
+            (stopsByLine[glyph.Line] ??= []).Add(glyph);
+        }
+        _lineStops = stopsByLine.Select(stops => stops?.ToArray() ?? []).ToArray();
+        _sourceStops = _firstStop.Keys.ToArray();
+        Array.Sort(_sourceStops);
+        var lineEnds = new List<int>();
+        for (var line = 0; line < _lineStops.Length; line++)
+        {
+            if (_lineStops[line].Length == 0) continue;
+            var end = line + 1 < _lineStarts.Length ? _lineStarts[line + 1] - 1 : _sourceLength;
+            if (end > _lineStarts[line] && source[end - 1] == '\r') end--;
+            if (!_firstStop.ContainsKey(end)) lineEnds.Add(end);
+        }
+        if (lineEnds.Count == 0)
+            _caretStops = _sourceStops;
+        else
+        {
+            _caretStops = new int[_sourceStops.Length + lineEnds.Count];
+            _sourceStops.CopyTo(_caretStops, 0);
+            lineEnds.CopyTo(_caretStops, _sourceStops.Length);
+            Array.Sort(_caretStops);
+        }
     }
 
     private int Line(int offset)
@@ -57,52 +93,56 @@ internal sealed class DisplayNavigation
 
     public int Normalize(int offset)
     {
-        var stops = _glyphs.Where(g => g.CanStop).ToArray();
-        if (stops.Any(g => g.Offset == offset)) return offset;
-        var sameLine = stops.Where(g => g.Line == Line(offset)).ToArray();
-        var candidates = sameLine.Length > 0 ? sameLine : stops;
-        return candidates.FirstOrDefault(g => g.Offset >= offset)?.Offset
-            ?? candidates.LastOrDefault()?.Offset ?? 0;
+        if (_firstStop.ContainsKey(offset)) return offset;
+        var sameLine = _lineStops[Line(offset)];
+        var candidates = sameLine.Length > 0 ? sameLine : _glyphs;
+        var last = 0;
+        foreach (var glyph in candidates)
+        {
+            if (!glyph.CanStop) continue;
+            if (glyph.Offset >= offset) return glyph.Offset;
+            last = glyph.Offset;
+        }
+        return last;
     }
 
     public int AtOrAfter(int offset)
-        => _glyphs.Where(g => g.CanStop && g.Offset >= offset)
-            .Select(g => g.Offset).DefaultIfEmpty(_sourceLength).Min();
+    {
+        var index = Array.BinarySearch(_sourceStops, offset);
+        if (index < 0) index = ~index;
+        return index < _sourceStops.Length ? _sourceStops[index] : _sourceLength;
+    }
 
     public int Horizontal(int offset, int direction, int count)
     {
         offset = Normalize(offset);
-        var stops = _glyphs.Where(g => g.CanStop && g.Line == Line(offset)).ToArray();
+        var stops = _lineStops[Line(offset)];
         var index = Array.FindIndex(stops, g => g.Offset == offset);
         return index < 0 ? offset : stops[Math.Clamp(index + direction * count, 0, stops.Length - 1)].Offset;
     }
 
     public int PreviousInLine(int offset)
     {
-        var line = Line(offset);
         // Projection order may include synthetic separators pointing back to the
         // start of a source line. Choose the closest source offset, not the last unit.
-        return _glyphs.Where(g => g.CanStop && g.Line == line && g.Offset < offset)
-            .Select(g => g.Offset).DefaultIfEmpty(offset).Max();
+        var previous = int.MinValue;
+        foreach (var glyph in _lineStops[Line(offset)])
+            if (glyph.Offset < offset && glyph.Offset > previous) previous = glyph.Offset;
+        return previous == int.MinValue ? offset : previous;
     }
 
     public int CaretHorizontal(int offset, int direction)
     {
-        var stops = _glyphs.Where(g => g.CanStop).Select(g => g.Offset).ToList();
-        foreach (var line in _glyphs.Where(g => g.CanStop).Select(g => g.Line).Distinct())
-        {
-            var end = line + 1 < _lineStarts.Length ? _lineStarts[line + 1] - 1 : _sourceLength;
-            if (end > _lineStarts[line] && _carriageReturns.Contains(end - 1)) end--;
-            stops.Add(end);
-        }
-        return direction < 0 ? stops.Where(p => p < offset).DefaultIfEmpty(offset).Max()
-            : stops.Where(p => p > offset).DefaultIfEmpty(offset).Min();
+        var index = Array.BinarySearch(_caretStops, offset);
+        var next = direction < 0 ? (index < 0 ? ~index : index) - 1
+            : index < 0 ? ~index : index + 1;
+        return next >= 0 && next < _caretStops.Length ? _caretStops[next] : offset;
     }
 
     public int Boundary(int offset, bool end, bool nonWhitespace = false)
     {
         offset = Normalize(offset);
-        var stops = _glyphs.Where(g => g.CanStop && g.Line == Line(offset)).ToArray();
+        var stops = _lineStops[Line(offset)];
         return (end ? stops.LastOrDefault() : nonWhitespace
             ? stops.FirstOrDefault(g => !string.IsNullOrWhiteSpace(g.Text)) ?? stops.FirstOrDefault()
             : stops.FirstOrDefault())?.Offset ?? offset;
@@ -111,8 +151,7 @@ internal sealed class DisplayNavigation
     public int Word(int offset, char motion, int count)
     {
         offset = Normalize(offset);
-        var index = Array.FindIndex(_glyphs, g => g.CanStop && g.Offset == offset);
-        if (index < 0) return offset;
+        if (!_firstStop.TryGetValue(offset, out var index)) return offset;
         var big = char.IsUpper(motion);
         int Kind(int i) => string.IsNullOrWhiteSpace(_glyphs[i].Text) ? 0
             : big || char.IsLetterOrDigit(_glyphs[i].Text, 0) || _glyphs[i].Text[0] == '_' ? 1 : 2;

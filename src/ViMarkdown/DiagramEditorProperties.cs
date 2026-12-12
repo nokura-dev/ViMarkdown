@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Input;
 using System.Globalization;
@@ -11,6 +12,8 @@ public sealed partial class DiagramEditorWindow
 {
     private readonly TextBox _shapeWidth=new() { Width=56,MaxLength=4 };
     private readonly TextBox _shapeHeight=new() { Width=56,MaxLength=4 };
+    private readonly ComboBox _shapeColor = new() { Width = 88 };
+    private readonly ComboBox _textColor = new() { Width = 88 };
     private static readonly int[] TextSizeValues = [10, DiagramDocument.DefaultFontSize, 14, 18];
     private readonly ComboBox _shapeFont=new() { ItemsSource=new[]{"小","標準","大","極大"},Width=80 };
     private readonly ComboBox _textHorizontal=new() { ItemsSource=new[]{"左","中央","右"},HorizontalAlignment=HorizontalAlignment.Stretch };
@@ -46,6 +49,14 @@ public sealed partial class DiagramEditorWindow
         }
         Dimension("幅",_shapeWidth,s=>s.Width,(s,v)=>s.Width=v);
         Dimension("高さ",_shapeHeight,s=>s.Height,(s,v)=>s.Height=v);
+        AddColorSelector(panel, "図形色", _shapeColor, (shape, color) =>
+        {
+            if (HasShapeOutline(shape)) shape.StrokeColor = color;
+        }, (connector, color) => connector.Color = color);
+        AddColorSelector(panel, "文字色", _textColor, (shape, color) =>
+        {
+            if (HasShapeText(shape)) shape.TextColor = color;
+        }, (connector, color) => connector.LabelColor = color);
         ToolTip.SetTip(_shapeFont,"文字サイズ");
         Avalonia.Automation.AutomationProperties.SetName(_shapeFont,"文字サイズ");
         var fontField=new StackPanel { Orientation=Orientation.Horizontal,Spacing=3,VerticalAlignment=VerticalAlignment.Center };
@@ -77,6 +88,56 @@ public sealed partial class DiagramEditorWindow
         };
     }
 
+    private static bool HasShapeText(DiagramRectangle shape) => shape.Kind is not ("image" or "group");
+    private static bool HasShapeOutline(DiagramRectangle shape) => HasShapeText(shape) && shape.Kind != "text";
+
+    private void AddColorSelector(StackPanel panel, string label, ComboBox selector,
+        Action<DiagramRectangle, string> applyToShape, Action<DiagramConnector, string> applyToConnector)
+    {
+        selector.ItemsSource = DiagramColors.Palette;
+        selector.ItemTemplate = new FuncDataTemplate<DiagramColor>((color, _) => color is null ? null : new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4,
+            Children =
+            {
+                new Border
+                {
+                    Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidColorBrush(Color.Parse(color.Hex)),
+                    BorderBrush = WorkspaceColors.Muted, BorderThickness = new Thickness(1)
+                },
+                new TextBlock { Text = color.Name, VerticalAlignment = VerticalAlignment.Center }
+            }
+        });
+        Avalonia.Automation.AutomationProperties.SetName(selector, label);
+        ToolTip.SetTip(selector, label);
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = label, Foreground = WorkspaceColors.Muted, VerticalAlignment = VerticalAlignment.Center },
+                selector
+            }
+        });
+        selector.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingProperties && selector.SelectedItem is DiagramColor color)
+                _canvas.EditSelectedTextStyle(
+                    shape => applyToShape(shape, color.Hex), connector => applyToConnector(connector, color.Hex));
+        };
+    }
+
+    private static void RefreshColorSelector(ComboBox selector, IEnumerable<string?> colors)
+    {
+        var values = colors.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        selector.IsEnabled = values.Length > 0;
+        selector.SelectedItem = values.Length == 1
+            ? DiagramColors.Palette.FirstOrDefault(color => string.Equals(color.Hex, values[0], StringComparison.OrdinalIgnoreCase))
+            : null;
+        selector.PlaceholderText = values.Length > 1 ? "混在" : values is [not null] ? "その他" : "既定";
+    }
+
     private void BuildShapeProperties(StackPanel panel)
     {
         BuildStructureProperties(panel);
@@ -95,6 +156,10 @@ public sealed partial class DiagramEditorWindow
             foreach(var control in new Control[]{_shapeWidth,_shapeHeight,_shapeFont,_textHorizontal,_textVertical,_textWrap,_shapeText}) control.IsEnabled=shape is not null;
             var textShapes=_canvas.SelectedShapes.Where(s=>s.Kind!="image").ToArray();
             var textConnectors=_document.Connectors.Where(c=>_canvas.IsSelected(c.Id)).ToArray();
+            RefreshColorSelector(_shapeColor,
+                textShapes.Where(HasShapeOutline).Select(s => s.StrokeColor).Concat(textConnectors.Select(c => c.Color)));
+            RefreshColorSelector(_textColor,
+                textShapes.Where(HasShapeText).Select(s => s.TextColor).Concat(textConnectors.Select(c => c.LabelColor)));
             _shapeText.IsEnabled=shape is {Kind:not "image"} || connector is not null;
             _shapeFont.IsEnabled=textShapes.Length>0 || textConnectors.Length>0;
             _textHorizontal.IsEnabled=_textVertical.IsEnabled=_textWrap.IsEnabled=textShapes.Length>0;

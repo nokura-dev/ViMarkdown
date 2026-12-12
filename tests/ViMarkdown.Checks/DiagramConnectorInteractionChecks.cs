@@ -2,11 +2,12 @@ using Avalonia;
 using Avalonia.Input;
 using ViMarkdown;
 
-internal static class DiagramStep6Checks
+internal static class DiagramConnectorInteractionChecks
 {
     public static void Run(Action<bool,string> check)
     {
         using var fixture=new DiagramTestSession();fixture.Open();var editor=fixture.Editor;var canvas=DiagramInteraction.Canvas(editor);
+        DiagramInteraction.Do(canvas, "SetZoom", 1d, default(Point));
         DiagramInteraction.Do(canvas,"AddShape","rectangle",(Point?)new Point(80,100));
         DiagramInteraction.Do(canvas,"AddShape","rectangle",(Point?)new Point(380,180));
         var doc=DiagramTestSession.Document(editor);var a=doc.Shapes[0];var b=doc.Shapes[1];
@@ -14,6 +15,13 @@ internal static class DiagramStep6Checks
         DiagramInteraction.Drag(editor,new Point(a.X+a.Width,a.Y+a.Height/2),new Point(b.X,b.Y+b.Height/2));
         check(doc.Connectors.Count==1,"接続ツールの実ドラッグで接続線を作成");
         var line=doc.Connectors[0];
+        DiagramStructureChecks.Select(editor, line.Id);
+        var properties = DiagramTestSession.Field<Avalonia.Controls.StackPanel>(editor, "_connectorProperties");
+        var propertyLabels = properties.Children.OfType<Avalonia.Controls.TextBlock>().Select(label => label.Text);
+        check(properties.IsVisible && propertyLabels.SequenceEqual(new[]
+        {
+            "接続線の種類", "始点の矢印", "終点の矢印", "線の太さ", "線種"
+        }), "接続線には現在の属性欄だけを表示し、経路や色を旧欄から編集しない");
         check(line.Start.ShapeId==a.Id && line.End.ShapeId==b.Id && line.Start.Port=="right" && line.End.Port=="left","実操作で固定ポートへ接続");
         check(DiagramInteraction.Get<bool>(canvas,"ConnectionMode"),"作成後も接続線モードを維持");
         DiagramInteraction.Tool(editor,"選択・移動");
@@ -32,7 +40,6 @@ internal static class DiagramStep6Checks
         DiagramInteraction.Do(canvas,"Redo");check(doc.Connectors[0].End.ShapeId is null,"端点変更をRedo");
         DiagramInteraction.Drag(editor,new Point(520,320),new Point(b.X,b.Y+b.Height/2));
         check(doc.Connectors[0].End.ShapeId==b.Id,"自由端点を別の図形へ再接続");
-        DiagramInteraction.Do(canvas,"Undo");
         line=doc.Connectors[0];
         DiagramInteraction.Do(canvas,"EditConnector",(Action<DiagramConnector>)(c=>
         {
@@ -70,8 +77,10 @@ internal static class DiagramStep6Checks
         DiagramInteraction.Do(canvas,"Undo");
         line=doc.Connectors[0];
         DiagramInteraction.Drag(editor,body,body+offset,RawInputModifiers.Control);
-        check(doc.Connectors.Count==2 && line.Start.ShapeId==a.Id && line.End.ShapeId==b.Id &&
-            Translated(doc.Connectors[^1]),"Ctrlドラッグは元の接続を保ち、同じ経路の線を複製");
+        check(doc.Connectors.Count==2 && line.Start.ShapeId==a.Id && line.End.ShapeId==b.Id,
+            "Ctrlドラッグで元の線の両端の接続を保持する");
+        check(doc.Connectors[^1].Start.ShapeId is null && doc.Connectors[^1].End.ShapeId is null &&
+            Translated(doc.Connectors[^1]), "Ctrlドラッグで線だけを複製すると自由端点で同じ経路を平行移動する");
         DiagramInteraction.Do(canvas,"Undo");
         check(doc.Connectors.Count==1,"線の複製と移動を一度のUndoで戻す");
 

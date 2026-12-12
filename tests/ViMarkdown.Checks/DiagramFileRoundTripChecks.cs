@@ -1,13 +1,13 @@
 using System.Text;
 using ViMarkdown;
 
-internal static class DiagramStep8Checks
+internal static class DiagramFileRoundTripChecks
 {
     public static void Run(Action<bool,string> check)
     {
         using var fixture=new DiagramTestSession();fixture.Open();var editor=fixture.Editor;var canvas=DiagramInteraction.Canvas(editor);var id=editor.DiagramId;
         DiagramTestSession.AddRectangle(editor);DiagramTestSession.Name(editor,"固定名");
-        check(DiagramTestSession.Save(editor),"ステップ8前の図面を確定");var body=fixture.Session.Editor.Text;
+        check(DiagramTestSession.Save(editor),"外部ファイルを開く前に既存図面を確定");var body=fixture.Session.Editor.Text;
         var path=Path.Combine(fixture.DirectoryPath,"external.json");var source=DiagramConnectorChecks.Example();
         DiagramFileOutput.Write(path,new UTF8Encoding(false).GetBytes(source.ToJson()));
         var task=DiagramFileOutput.ReadJsonAsync(path);DiagramTestSession.Complete(task);var imported=task.Result;imported.ReassignIds();

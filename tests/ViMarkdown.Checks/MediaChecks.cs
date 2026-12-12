@@ -16,7 +16,8 @@ internal static class MediaChecks
         using var layout = new RichTextLayout(units, 400);
         var offset = source.IndexOf("日本語", StringComparison.Ordinal);
         var caret = layout.CaretBounds(offset);
-        check(caret.X > 200 && layout.HitTest(new Point(caret.X + .1, caret.Center.Y)) == offset,
+        check(caret.X > layout.CaretBounds(source.IndexOf("太字", StringComparison.Ordinal)).X &&
+            layout.HitTest(new Point(caret.X + .1, caret.Center.Y)) == offset,
             "表内のセルのクリックと原文位置が一致");
         var headerOffset = source.IndexOf("説明", StringComparison.Ordinal);
         check(layout.CaretBounds(layout.MoveVertical(headerOffset, 1)).Y > layout.CaretBounds(headerOffset).Y,
@@ -67,8 +68,12 @@ internal static class MediaChecks
         {
             var page = image + separator + "後文";
             using var imageLayout = new RichTextLayout(Projection.Build(page), 400, _ => png, lineHeight: lineHeight);
-            var imageBottom = imageLayout.ResizableImages().Single().Bounds.Bottom;
             var followingLineTop = imageLayout.CaretBounds(image.Length + separator.Length).Y - textOnly.CaretBounds(0).Y;
+            // The 32×24 PNG is shown at its native size with 4px left padding.
+            const double imageBottom = 24;
+            check(imageLayout.ImageAt(new Point(20, imageBottom - .01))?.ImageUrl == "asset://test" &&
+                imageLayout.ImageAt(new Point(20, imageBottom + .01)) is null,
+                "画像の末端を表示座標で正しく判定");
             check(Math.Abs(followingLineTop - imageBottom - (separator.Length - 1) * lineHeight) < .01,
                 "通常画像の下に追加余白を設けず、原文の空行だけを表示");
         }

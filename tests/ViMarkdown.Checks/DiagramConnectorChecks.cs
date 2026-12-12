@@ -36,8 +36,17 @@ internal static class DiagramConnectorChecks
         check((DiagramConnectorGeometry.Endpoints(doc,c).Start-auto.Start).Magnitude()>20,"動的接続は相手位置で変化");
         c.Waypoints=[new(){X=250,Y=50},new(){X=250,Y=100}];
         var route=DiagramConnectorGeometry.Route(doc,c);
-        check(Enumerable.Range(1,route.Count-1).All(i=>Math.Abs(route[i].X-route[i-1].X)<.001 || Math.Abs(route[i].Y-route[i-1].Y)<.001),"中継点付き直角線は全線分が水平・垂直");
-        c.Kind="straight";check(DiagramConnectorGeometry.Route(doc,c).Count==4,"直線は指定中継点を通る");
+        check(Enumerable.Range(1,route.Count-1).All(i=>Math.Abs(route[i].X-route[i-1].X)<.001 || Math.Abs(route[i].Y-route[i-1].Y)<.001),
+            "既存の中継点を持つ直角線も全線分が水平・垂直");
+        c.Kind="straight";check(DiagramConnectorGeometry.Route(doc,c).Count==4,"保存済みの直線は中継点を通る");
+        var oldPorts = Example();
+        oldPorts.Connectors[0].Start.Port = "top-35";
+        oldPorts.Connectors[0].End.Port = "bottom-65";
+        var restoredPorts = DiagramDocument.FromJson(oldPorts.ToJson());
+        var portEndpoints = DiagramConnectorGeometry.Endpoints(restoredPorts, restoredPorts.Connectors[0]);
+        check((portEndpoints.Start - new Point(70, 80)).Magnitude() < .01 &&
+            (portEndpoints.End - new Point(430, 300)).Magnitude() < .01,
+            "旧ポートIDを保持したまま現行の30%・70%の接続位置へ追従する");
         var oldA=doc.Shapes[0].Id;doc.ReassignIds();
         check(doc.Shapes[0].Id!=oldA && c.Start.ShapeId==doc.Shapes[0].Id && c.End.ShapeId==doc.Shapes[1].Id,"内容取込のID再発行で接続先を再対応");
         using var png=new Bitmap(new MemoryStream(DiagramRenderer.RenderPng(doc)));

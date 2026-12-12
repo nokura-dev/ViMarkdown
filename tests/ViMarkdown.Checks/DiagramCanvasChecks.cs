@@ -18,11 +18,8 @@ internal static class DiagramCanvasChecks
         DiagramTestSession.Text(editor, "文字\n入力");
         check(doc.Shapes[0].Text == "文字\n入力", "選択図形の文字を入力欄から更新");
         var before = new Point(doc.Shapes[0].X, doc.Shapes[0].Y);
-        var hit = canvas.TranslatePoint(before + new Vector(35, doc.Shapes[0].Height / 2), editor)!.Value;
-        editor.MouseDown(hit, MouseButton.Left);
-        editor.MouseMove(hit + new Vector(44, 31), RawInputModifiers.LeftMouseButton | RawInputModifiers.Alt);
-        editor.MouseUp(hit + new Vector(44, 31), MouseButton.Left);
-        DiagramTestSession.Pump();
+        var hit = before + new Vector(35, doc.Shapes[0].Height / 2);
+        DiagramInteraction.Drag(editor, hit, hit + new Vector(44, 31), RawInputModifiers.Alt);
         check(Math.Abs(doc.Shapes[0].X - before.X - 44) < .01 && Math.Abs(doc.Shapes[0].Y - before.Y - 31) < .01,
             "Altでスナップを解除し、ポインター操作で四角形を自由移動");
         DiagramTestSession.AddRectangle(editor);
@@ -34,5 +31,20 @@ internal static class DiagramCanvasChecks
         var saved = DiagramDocument.FromJson(fixture.Store.GetDiagram(editor.DiagramId)!.Json);
         check(saved.Shapes.Count == 2 && saved.Shapes[0].Text == "文字\n入力" && saved.Shapes[0].X == doc.Shapes[0].X,
             "操作結果がJSONへ保持される");
+
+        var rangeDiagram = new DiagramDocument
+        {
+            Shapes = [new() { Id = "inside", X = 60, Y = 60, Width = 40, Height = 40 },
+                new() { Id = "overlap", X = 130, Y = 60, Width = 80, Height = 40 }]
+        };
+        DiagramInteraction.Do(canvas, "ReplaceContents", rangeDiagram);
+        DiagramTestSession.Pump();
+        var start = new Point(40, 40);
+        var end = new Point(160, 120);
+        var selected = DiagramTestSession.Field<HashSet<string>>(canvas, "_selected");
+        DiagramInteraction.Drag(editor, start, end);
+        check(selected.SetEquals(["inside"]), "左から右の範囲選択は完全に入った図形だけを選ぶ");
+        DiagramInteraction.Drag(editor, end, start);
+        check(selected.SetEquals(["inside", "overlap"]), "右から左の範囲選択は一部が重なる図形も選ぶ");
     }
 }

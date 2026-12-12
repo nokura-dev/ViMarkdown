@@ -43,7 +43,7 @@ internal sealed class CheckOptions
                 case "--suite":
                     var names = Value().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     if (names.Length == 0) throw new ArgumentException("--suite にテスト名を指定してください。");
-                    result.Suites.UnionWith(names);
+                    result.Suites.UnionWith(names.Select(DiagramCheckGroups.ResolveSuiteName));
                     break;
                 default:
                     var option = args[i];

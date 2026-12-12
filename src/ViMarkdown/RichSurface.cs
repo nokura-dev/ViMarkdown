@@ -359,8 +359,10 @@ public sealed class RichSurface : Control
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && interactive?.TaskOffset is int offset)
             TaskToggled?.Invoke(offset);
         else if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && interactive?.LinkUrl is string url &&
-            Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "mailto")
-            _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(uri);
+            MarkdownLinkLauncher.TryResolve(url, out var uri) && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            _ = MarkdownLinkLauncher.OpenAsync(topLevel, uri);
+        }
         else PositionPicked?.Invoke(layout.HitTest(point));
         e.Handled = true;
     }

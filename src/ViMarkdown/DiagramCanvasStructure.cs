@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 
 namespace ViMarkdown;
 
@@ -165,13 +167,34 @@ internal sealed partial class DiagramCanvas
         if(Selected is not {} s || index<0 || index>=s.LaneTitles.Count || text.Length>1000)return;
         s.LaneTitles[index]=text;Commit();
     }
-    public void AddImage(byte[] bytes,string mime)
+    public void PasteImage(Bitmap bitmap)
+    {
+        if (Document.Shapes.Count >= 1000)
+            throw new InvalidOperationException("図面内の図形数が上限に達しています。");
+
+        const int maxWidth = 1280;
+        const int maxHeight = 8192;
+        var size = bitmap.PixelSize;
+        var scale = Math.Min((double)maxWidth / size.Width, (double)maxHeight / size.Height);
+        using var resized = scale < 1
+            ? bitmap.CreateScaledBitmap(new PixelSize(
+                Math.Max(1, (int)Math.Round(size.Width * scale)),
+                Math.Max(1, (int)Math.Round(size.Height * scale))), BitmapInterpolationMode.HighQuality)
+            : null;
+        using var stream = new MemoryStream();
+        (resized ?? bitmap).Save(stream);
+        AddImage(stream.ToArray(), "image/png", maxWidth);
+    }
+
+    public void AddImage(byte[] bytes,string mime) => AddImage(bytes, mime, 320);
+
+    private void AddImage(byte[] bytes,string mime,int maxDisplayWidth)
     {
         if(Document.Shapes.Count>=1000)return;
         var asset=DiagramAsset.Read(bytes,mime);var id=asset.Id();
         if(!Document.Assets.ContainsKey(id) && Document.Assets.Values.Sum(a=>(long)a.Data.Length)+asset.Data.Length>64_000_000)throw new InvalidOperationException("図面内の画像データが上限を超えます。");
         Document.Assets[id]=asset;
-        var size=asset.Bitmap.PixelSize;var width=Math.Min(320,size.Width);var height=Math.Max(16,width*(double)size.Height/size.Width);
+        var size=asset.Bitmap.PixelSize;var width=Math.Min(maxDisplayWidth,size.Width);var height=Math.Max(16,width*(double)size.Height/size.Width);
         var p=ToWorld(new Point(80,100));var s=new DiagramRectangle{Kind="image",AssetId=id,X=Math.Clamp(p.X,-100000,100000),Y=Math.Clamp(p.Y,-100000,100000),Width=Math.Max(16,width),Height=Math.Min(8192,height),Text=""};
         Document.Shapes.Add(s);_selected.Clear();_selected.Add(s.Id);Commit();NotifySelection();
     }

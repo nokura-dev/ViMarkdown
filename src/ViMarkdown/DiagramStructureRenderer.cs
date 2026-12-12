@@ -8,11 +8,10 @@ public static partial class DiagramRenderer
 {
     private static bool DrawStructure(DrawingContext context,DiagramDocument document,DiagramRectangle s,Rect bounds)
     {
-        var pen=new Pen(WorkspaceColors.Text,DiagramDocument.DefaultStrokeWidth);
         void Text(string value,Rect rect)
         {
             using var clip=context.PushClip(rect.Deflate(2));
-            using var text=new TextLayout(value,Typography.BodyTypeface,s.FontSize,WorkspaceColors.Text,textAlignment:TextAlignment.Center,textWrapping:s.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,maxWidth:Math.Max(1,rect.Width-8));
+            using var text=new TextLayout(value,Typography.BodyTypeface,s.FontSize,ShapeColor(s.TextColor),textAlignment:TextAlignment.Center,textWrapping:s.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,maxWidth:Math.Max(1,rect.Width-8));
             text.Draw(context,new Point(rect.X+4,rect.Y+Math.Max(4,(rect.Height-text.Height)/2)));
         }
         if(s.Kind=="image")
@@ -21,7 +20,8 @@ public static partial class DiagramRenderer
         }
         if(DiagramStructure.IsContainer(s))
         {
-            context.DrawRectangle(Brushes.White,pen,bounds);
+            var pen = new Pen(ShapeColor(s.StrokeColor), DiagramDocument.DefaultStrokeWidth);
+            context.DrawRectangle(DiagramColors.FillFor(s.StrokeColor), pen, bounds);
             if(s.Collapsed){Text("▸ "+s.Text,bounds);return true;}
             if(s.Kind=="container")
             {

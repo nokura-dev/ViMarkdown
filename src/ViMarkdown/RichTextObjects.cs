@@ -23,18 +23,57 @@ public sealed partial class RichTextLayout
         if (unit.Table is { Count: > 0 } rows)
         {
             var columns = Math.Max(1, rows.Max(r => r.Count));
-            minimumTableWidth = columns * (CellPaddingX * 2 + Typography.Body);
-            var tableWidth = _width;
+            var minimumCellWidth = CellPaddingX * 2 + Typography.Body;
+            minimumTableWidth = columns * minimumCellWidth;
+            var columnWidths = Enumerable.Repeat(minimumCellWidth, columns).ToArray();
+            var measureWidth = Math.Max(1, _width - CellPaddingX * 2);
+            foreach (var row in rows)
+                for (var i = 0; i < row.Count; i++)
+                {
+                    using var cell = new RichTextLayout(row[i], measureWidth, imageResolver, lineHeight, d2Resolver,
+                        wrapping: TextWrapping.NoWrap);
+                    var contentWidth = cell.Layout.WidthIncludingTrailingWhitespace;
+                    foreach (var obj in cell._objects)
+                        contentWidth = Math.Max(contentWidth, obj.Image is not null ? ImageLeftPadding + obj.ImageSize.Width
+                            : obj.Error is not null ? measureWidth : obj.TableSize.Width);
+                    columnWidths[i] = Math.Max(columnWidths[i], Math.Ceiling(contentWidth) + CellPaddingX * 2);
+                }
+
+            var preferredWidth = columnWidths.Sum();
+            var tableWidth = Math.Min(preferredWidth, _width);
             if (_tableWidths?.TryGetValue(unit.Start, out var temporaryWidth) == true)
                 tableWidth = Math.Clamp(temporaryWidth, Math.Min(minimumTableWidth, _width), _width);
-            var cellWidth = tableWidth / columns;
+            if (tableWidth < preferredWidth)
+            {
+                // Keep columns that already fit and share the remaining width
+                // among the longer columns so that their contents wrap first.
+                var remainingWidth = tableWidth;
+                var remainingColumns = columns;
+                foreach (var i in Enumerable.Range(0, columns).OrderBy(i => columnWidths[i]))
+                {
+                    columnWidths[i] = Math.Min(columnWidths[i], remainingWidth / remainingColumns);
+                    remainingWidth -= columnWidths[i];
+                    remainingColumns--;
+                }
+            }
+            else if (tableWidth > preferredWidth)
+            {
+                var extraPerColumn = (tableWidth - preferredWidth) / columns;
+                for (var i = 0; i < columns; i++)
+                    columnWidths[i] += extraPerColumn;
+            }
             height = 0;
             foreach (var row in rows)
             {
-                var layouts = row.Select((c, i) => new RichTextLayout(c, Math.Max(1, cellWidth - CellPaddingX * 2), imageResolver, lineHeight, d2Resolver, unit.Alignments?.ElementAtOrDefault(i) ?? TextAlignment.Left)).ToArray();
+                var layouts = row.Select((c, i) => new RichTextLayout(c, Math.Max(1, columnWidths[i] - CellPaddingX * 2),
+                    imageResolver, lineHeight, d2Resolver, unit.Alignments?.ElementAtOrDefault(i) ?? TextAlignment.Left)).ToArray();
                 var rowHeight = layouts.Select(l => l.Height).DefaultIfEmpty(objectLineHeight).Max() + CellPaddingY * 2;
+                double left = 0;
                 for (var i = 0; i < layouts.Length; i++)
-                    cells.Add((layouts[i], new Rect(i * cellWidth, height, cellWidth, rowHeight)));
+                {
+                    cells.Add((layouts[i], new Rect(left, height, columnWidths[i], rowHeight)));
+                    left += columnWidths[i];
+                }
                 height += rowHeight;
             }
             tableSize = new Size(tableWidth, height);

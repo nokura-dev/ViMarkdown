@@ -17,7 +17,7 @@ public sealed partial class MainWindow
             if (destinations.Count == 0) return;
             var path = destinations[0].TryGetLocalPath() ?? throw new InvalidOperationException("ローカルフォルダを選択してください。");
             var noteId = singlePage ? pages[0].NoteId : targetId;
-            var noteName = _store.Items().FirstOrDefault(item => item.IsNote && item.Id == noteId)?.Name ?? "未分類";
+            var noteName = _store.FindItem(noteId, includeBody: false) is { IsNote: true } note ? note.Name : "未分類";
             var result = xlsx
                 ? await XlsxExport.WriteAsync(path, pages, ResolveExportImage, noteName: noteName)
                 : docx
@@ -42,10 +42,10 @@ public sealed partial class MainWindow
 
     private bool CanExportPages(bool singlePage, long? targetId)
     {
-        return _store.Items().Any(page => !page.IsNote && (singlePage
-            ? page.Id == targetId && !string.IsNullOrWhiteSpace(
-                ExportPageBody(page))
-            : page.NoteId == targetId));
+        if (singlePage)
+            return _store.FindItem(targetId) is { IsNote: false } page &&
+                !string.IsNullOrWhiteSpace(ExportPageBody(page));
+        return _store.ItemSummaries().Any(page => !page.IsNote && page.NoteId == targetId);
     }
 
     private string ExportPageBody(WorkspaceItem page)

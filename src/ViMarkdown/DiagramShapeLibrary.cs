@@ -61,6 +61,15 @@ public sealed class DiagramShapeDefinition(string kind, string name, string cate
     internal Point OffsetBoundaryPoint(Rect target, DiagramPort port)
     {
         Prepare();
+        if (Kind == "pc" && port.Side is "top" or "bottom")
+        {
+            // Use the monitor's center, and place the bottom ports on the open stand path.
+            var top = port.Side == "top";
+            var offset = (top ? 25 : 18) * Math.Sign(port.Fraction - .5);
+            return new Point(
+                target.Left + (83 + offset - _bounds.Left) * target.Width / _bounds.Width,
+                target.Top + ((top ? 16 : 86) - _bounds.Top) * target.Height / _bounds.Height);
+        }
         var x = target.Left + target.Width * port.Fraction;
         var y = target.Top + target.Height * port.Fraction;
         var (edge, inward) = port.Side switch
@@ -113,21 +122,21 @@ public sealed class DiagramShapeDefinition(string kind, string name, string cate
         return center+vector*lo;
     }
 
-    public void Draw(DrawingContext context, Rect target)
+    public void Draw(DrawingContext context, Rect target, IBrush? stroke = null, IBrush? fill = null)
     {
         if (Kind == "text") return;
         Prepare();
         var sx = target.Width / Math.Max(1,_bounds.Width);
         var sy = target.Height / Math.Max(1,_bounds.Height);
         var scale=new Matrix(sx,0,0,sy,target.X-_bounds.X*sx,target.Y-_bounds.Y*sy);
-        var pen=new Pen(WorkspaceColors.Text,DiagramDocument.DefaultStrokeWidth);
+        var pen=new Pen(stroke ?? WorkspaceColors.Text,DiagramDocument.DefaultStrokeWidth);
         foreach(var (geometry,offset) in _parts!)
         {
             // Transform the path before stroking, keeping the outline width uniform.
             // Keep the source geometry unchanged for other sizes and connection hit testing.
             var outline=geometry.Clone();
             outline.Transform=new MatrixTransform(Matrix.CreateTranslation(offset)*scale);
-            context.DrawGeometry(Brushes.White,pen,outline);
+            context.DrawGeometry(fill ?? Brushes.White, pen, outline);
         }
     }
 }
@@ -142,6 +151,7 @@ public static class DiagramShapeLibrary
         new("diamond", "ひし形", "基本", """<path d="M100,8 L142,50 L100,92 L58,50 Z"/>"""),
         new("trapezoid-top", "台形（上辺が短い）", "基本", """<path d="M60,20 H140 L170,80 H30 Z"/>"""),
         new("trapezoid-bottom", "台形（下辺が短い）", "基本", """<path d="M30,20 H170 L140,80 H60 Z"/>"""),
+        new(DiagramCallout.Kind, "吹き出し", "基本", """<rect x="0" y="0" width="100" height="40" rx="6.4"/>"""),
         new("arrow", "矢印", "基本", """<path d="M25,42 H135 V27 L175,50 L135,73 V58 H25 Z"/>"""),
         new("text", "テキスト", "基本", """<text x="100" y="55" fill="#242424" stroke="none" font-size="12" text-anchor="middle">テキスト</text>"""),
         new("process", "処理", "フロー", """<rect x="30" y="20" width="140" height="60" rx="0"/>"""),
@@ -159,7 +169,7 @@ public static class DiagramShapeLibrary
         new("offpage", "ページ外結合子", "フロー", """<path d="M60,18 H140 V65 L100,86 L60,65 Z"/>""", 60, 40),
         new("server-rack", "サーバー（ラック型）", "システム", """<rect x="12" y="34" width="176" height="32" rx="2"/><rect x="5" y="34" width="7" height="32" rx="1"/><rect x="188" y="34" width="7" height="32" rx="1"/><path d="M8,40 V44 M8,56 V60 M192,40 V44 M192,56 V60"/><rect x="20" y="40" width="27" height="20" rx="1"/><rect x="51" y="40" width="27" height="20" rx="1"/><rect x="82" y="40" width="27" height="20" rx="1"/><rect x="113" y="40" width="27" height="20" rx="1"/><path d="M24,45 H43 M24,49 H43 M24,53 H43 M55,45 H74 M55,49 H74 M55,53 H74 M86,45 H105 M86,49 H105 M86,53 H105 M117,45 H136 M117,49 H136 M117,53 H136"/><ellipse cx="153" cy="44" rx="2" ry="2"/><ellipse cx="161" cy="44" rx="2" ry="2"/><rect x="149" y="52" width="12" height="5" rx="0"/><ellipse cx="175" cy="50" rx="4" ry="4"/>""", 240, 40),
         new("server-tower", "サーバー（タワー型）", "システム", """<rect x="72" y="10" width="56" height="80" rx="3"/><rect x="80" y="20" width="40" height="10" rx="0"/><path d="M82,42 H118 M82,49 H118 M82,56 H118"/><ellipse cx="100" cy="76" rx="4" ry="4"/>""", 100, 140),
-        new("pc", "PC", "システム", """<rect x="33" y="16" width="100" height="58" rx="3"/><path d="M85,74 V86 M65,86 H110"/><rect x="145" y="24" width="25" height="62" rx="2"/><ellipse cx="157" cy="70" rx="2" ry="2"/>""", 120, 60),
+        new("pc", "PC", "システム", """<rect x="33" y="16" width="100" height="58" rx="3"/><path d="M83,74 V86 M60.5,86 H105.5"/><rect x="145" y="24" width="25" height="62" rx="2"/><ellipse cx="157" cy="70" rx="2" ry="2"/>""", 120, 60),
         new("laptop", "ノートPC", "システム", """<rect x="50" y="15" width="100" height="59" rx="3"/><path d="M50,74 L32,86 H168 L150,74 Z"/>""", 120, 60),
         new("phone", "スマートフォン", "システム", """<rect x="75" y="8" width="50" height="84" rx="10"/><rect x="80" y="18" width="40" height="59" rx="5"/><path d="M94,13 H106"/><ellipse cx="100" cy="85" rx="2" ry="2"/>""", 60, 100),
         new("system-database", "データベース", "システム", """<path d="M50,23 A50.0,9 0 0 1 150,23 V77 A50.0,9 0 0 1 50,77 Z"/><ellipse cx="100.0" cy="23" rx="50.0" ry="9"/>""", 120, 80),
@@ -182,6 +192,12 @@ internal sealed class DiagramShapeThumbnail(DiagramShapeDefinition definition) :
 {
     public override void Render(DrawingContext context)
     {
+        if (definition.Kind == DiagramCallout.Kind)
+        {
+            var body = new Rect(3, 4, 34, 15);
+            DiagramCallout.Draw(context, body, DiagramCallout.Tip(body));
+            return;
+        }
         if(definition.Kind=="text")
         {
             using var label=new Avalonia.Media.TextFormatting.TextLayout("T",Typography.BodyTypeface,20,WorkspaceColors.Text);

@@ -8,7 +8,12 @@ public sealed partial class RichTextLayout
 {
     private readonly Dictionary<string, Geometry> _checkboxShapes = [];
     private readonly Dictionary<int, double> _checkboxLabelCenters = [];
+    private readonly List<MappedUnit> _inlineCode = [];
+    private readonly List<MappedUnit> _checkboxes = [];
+    private readonly List<MappedUnit> _headingRules = [];
     private readonly IReadOnlyList<Rect> _codeBlockBackgrounds;
+    private const double InlineCodeHorizontalPadding = 4;
+    private const double CodeBlockLeftPadding = 8;
     // MigMix 1M uses half an em per half-width code character.
     private const double CodeBlockRightPadding = 4 * Typography.Code / 2;
 
@@ -35,7 +40,8 @@ public sealed partial class RichTextLayout
             var firstLine = DisplayLine(block.First().Start);
             var lastLine = DisplayLine(block.Last().Start);
             var top = _lineTops[firstLine];
-            backgrounds.Add(new Rect(left, top, right - left + CodeBlockRightPadding,
+            backgrounds.Add(new Rect(left - CodeBlockLeftPadding, top,
+                right - left + CodeBlockLeftPadding + CodeBlockRightPadding,
                 _lineTops[lastLine] + _lineHeights[lastLine] - top));
         }
         return backgrounds;
@@ -46,14 +52,16 @@ public sealed partial class RichTextLayout
         foreach (var rect in _codeBlockBackgrounds)
             if (Visible(rect.Top, rect.Height, viewport))
                 context.FillRectangle(WorkspaceColors.CodeBackground, rect);
-        foreach (var item in _mapping.Where(m => m.Unit.Code && !m.Unit.CodeBlockStart.HasValue))
+        foreach (var item in _inlineCode)
         {
             var first = DisplayLine(item.Start);
             var last = DisplayLine(item.Start + Math.Max(0, item.Length - 1));
             if (!Visible(_lineTops[first], _lineTops[last] + _lineHeights[last] - _lineTops[first], viewport)) continue;
             foreach (var rect in TextRangeBounds(item.Start, item.Length))
                 if (Visible(rect.Top, rect.Height, viewport))
-                    context.FillRectangle(WorkspaceColors.CodeBackground, rect);
+                    context.FillRectangle(WorkspaceColors.CodeBackground,
+                        new Rect(rect.X - InlineCodeHorizontalPadding, rect.Y,
+                            rect.Width + 2 * InlineCodeHorizontalPadding, rect.Height));
         }
         foreach (var obj in _objects.Where(o => o.Unit.Table is not null && Visible(o.Top, o.Height, viewport)))
             foreach (var (cell, bounds) in obj.Cells)
@@ -69,7 +77,7 @@ public sealed partial class RichTextLayout
         for (var i = 0; i < Layout.TextLines.Count; i++)
             if (Visible(_lineTops[i], _lineHeights[i], viewport))
                 Layout.TextLines[i].Draw(context, new Point(0, _lineTops[i]));
-        foreach (var item in _mapping.Where(m => m.Unit.TaskOffset.HasValue))
+        foreach (var item in _checkboxes)
         {
             var index = DisplayLine(item.Start);
             if (!Visible(_lineTops[index], _lineHeights[index], viewport)) continue;
@@ -89,7 +97,7 @@ public sealed partial class RichTextLayout
             using (context.PushTransform(Matrix.CreateTranslation(translation.X, translation.Y)))
                 context.DrawGeometry(WorkspaceColors.Text, null, shape);
         }
-        foreach (var heading in _mapping.Where(m => m.Unit.HeadingRuleThickness > 0))
+        foreach (var heading in _headingRules)
         {
             var thickness = heading.Unit.HeadingRuleThickness;
             var index = DisplayLine(heading.Start);

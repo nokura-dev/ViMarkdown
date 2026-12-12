@@ -2,7 +2,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using ViMarkdown;
 
-internal static class DiagramStep1Checks
+internal static class DiagramOpenSaveChecks
 {
     public static void Run(Action<bool, string> check)
     {

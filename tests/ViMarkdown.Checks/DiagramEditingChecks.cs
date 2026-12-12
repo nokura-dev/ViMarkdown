@@ -12,8 +12,15 @@ internal static class DiagramEditingChecks
             using var image=new Bitmap(new MemoryStream(DiagramRenderer.RenderPng(DiagramDocument.FromJson(doc.ToJson()))));
             check(image.PixelSize.Width>0,"採用形状の回転・反転・書式をJSONとPNGへ反映: "+shape.Kind);
         }
-        check(DiagramShapeLibrary.All.Count==36 && DiagramShapeLibrary.Find("text")!.Name=="テキスト","採用数とテキスト名");
-        check(DiagramShapeLibrary.Palette.Count==35 && DiagramShapeLibrary.Palette.All(s=>s.Kind!="text"),"一覧からテキストを外しツールバー用の定義は保持");
+        check(DiagramShapeLibrary.Find("text")?.Name == "テキスト" &&
+            DiagramShapeLibrary.Palette.Select(shape => shape.Kind).SequenceEqual(
+                DiagramShapeLibrary.All.Where(shape => shape.Kind != "text").Select(shape => shape.Kind)),
+            "図形一覧とツールバー専用のテキスト定義を区別する");
+        var palette = DiagramShapeLibrary.Palette.Select(shape => shape.Kind).ToList();
+        var calloutIndex = palette.IndexOf("callout");
+        check(calloutIndex >= 0 && calloutIndex + 1 == palette.IndexOf("arrow") &&
+            DiagramShapeLibrary.Find("callout")?.InitialSize == new Size(100, 40),
+            "吹き出しを矢印の直前に置き、本体は四角形と同じ初期寸法");
         check(DiagramShapeLibrary.Find("server-rack")!.NaturalSize.AspectRatio>5,"ラック型は横長2U比率");
         using var fixture=new DiagramTestSession();fixture.Open();var editor=fixture.Editor;var canvas=DiagramInteraction.Canvas(editor);
         DiagramInteraction.Do(canvas,"ReplaceContents",DiagramConnectorChecks.Example());

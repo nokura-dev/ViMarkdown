@@ -14,7 +14,9 @@ internal static class DiagramInteraction
     public static Control Canvas(DiagramEditorWindow editor)=>DiagramTestSession.Field<Control>(editor,"_canvas");
     public static object? Do(object target,string method,params object?[] args)
     {
-        try{return target.GetType().GetMethod(method,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)!.Invoke(target,args);}
+        var command = target.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Single(candidate => candidate.Name == method && candidate.GetParameters().Length == args.Length);
+        try{return command.Invoke(target,args);}
         catch(TargetInvocationException ex) when(ex.InnerException is not null){ExceptionDispatchInfo.Capture(ex.InnerException).Throw();throw;}
     }
     public static T Get<T>(object target,string name)=>(T)target.GetType().GetProperty(name)!.GetValue(target)!;
@@ -29,10 +31,22 @@ internal static class DiagramInteraction
         command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         DiagramTestSession.Pump();
     }
-    public static void Drag(DiagramEditorWindow editor,Point from,Point to,RawInputModifiers modifiers=RawInputModifiers.None,
-        RawInputModifiers? pressModifiers=null)
+    public static Point EditorPoint(DiagramEditorWindow editor, Point world)
     {
-        var canvas=Canvas(editor);var a=canvas.TranslatePoint(from,editor)!.Value;var b=canvas.TranslatePoint(to,editor)!.Value;
-        editor.MouseDown(a,MouseButton.Left,pressModifiers ?? modifiers);editor.MouseMove(b,modifiers|RawInputModifiers.LeftMouseButton);editor.MouseUp(b,MouseButton.Left,modifiers);DiagramTestSession.Pump();
+        var canvas = Canvas(editor);
+        var zoom = Get<double>(canvas, "Zoom");
+        var pan = Get<Vector>(canvas, "Pan");
+        return canvas.TranslatePoint(new Point(world.X * zoom, world.Y * zoom) + pan, editor)!.Value;
+    }
+
+    public static void Drag(DiagramEditorWindow editor, Point from, Point to, RawInputModifiers modifiers = RawInputModifiers.None,
+        RawInputModifiers? pressModifiers = null)
+    {
+        var start = EditorPoint(editor, from);
+        var end = EditorPoint(editor, to);
+        editor.MouseDown(start, MouseButton.Left, pressModifiers ?? modifiers);
+        editor.MouseMove(end, modifiers | RawInputModifiers.LeftMouseButton);
+        editor.MouseUp(end, MouseButton.Left, modifiers);
+        DiagramTestSession.Pump();
     }
 }

@@ -7,7 +7,7 @@ namespace ViMarkdown;
 
 public sealed partial class MainWindow
 {
-    private const int PastedImageMaxSide = 2560;
+    private const int PastedImageMaxSide = 1600;
 
     private async Task CopyImageAsync(byte[] data)
     {

@@ -72,7 +72,7 @@ public sealed partial class MainWindow
             if (e.Property == IsVisibleProperty) UpdateResultsWidth();
         };
         OpenPage(_detachedPageId);
-        _noteId = _store.Items().FirstOrDefault(p => p.Id == _activePageId)?.NoteId;
+        _noteId = _store.FindItem(_activePageId, includeBody: false)?.NoteId;
         return grid;
     }
 
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
         if (_detachedEditors.TryGetValue(id, out var existing)) { BringEditorToFront(existing); return; }
         if (!_vimInputTail.IsCompleted || _workspaceShortcutRunning || OwnedWindows.Any(w => w.IsVisible)) return;
         FinishBlockInsert();
-        if (!SaveCurrent() || !_store.Items().Any(p => p.Id == id && !p.IsNote)) return;
+        if (!SaveCurrent() || _store.FindItem(id, includeBody: false) is not { IsNote: false }) return;
         MainWindow? window = null;
         try
         {
@@ -178,11 +178,10 @@ public sealed partial class MainWindow
     private void RefreshDetachedPageMetadata()
     {
         var workspace = _workspaceOwner ?? this;
-        var pages = workspace._store.Items();
+        var pages = workspace._store.ItemSummaries().ToDictionary(item => item.Id);
         foreach (var (id, window) in workspace._detachedEditors.ToArray())
         {
-            var page = pages.FirstOrDefault(p => p.Id == id && !p.IsNote);
-            if (page is null)
+            if (pages.GetValueOrDefault(id) is not { IsNote: false } page)
             {
                 // Deletion saves every editor before updating the database.
                 // Never write stale contents back after a page is deleted.
@@ -192,7 +191,7 @@ public sealed partial class MainWindow
             window.Title = FormatPageWindowTitle(page.Name);
             window._noteId = page.NoteId;
         }
-        if (workspace._activePageId is { } active && pages.FirstOrDefault(p => p.Id == active) is { } selected)
+        if (workspace._activePageId is { } active && pages.TryGetValue(active, out var selected))
             workspace.Title = FormatPageWindowTitle(selected.Name);
         workspace.ReloadLists();
     }

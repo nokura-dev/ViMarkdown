@@ -80,7 +80,17 @@ internal sealed partial class DiagramCanvas
         if(SelectedConnector is not {} c)return;
         edit(c);Commit();NotifySelection();
     }
-    private DiagramRectangle? HitShape(Point p) => Document.Shapes.Where(s=>s.Kind!="group" && DiagramStructure.Visible(Document,s)).OrderBy(s=>DiagramStructure.Ancestors(Document,s).Count()).LastOrDefault(s=>DiagramStructure.DisplayBounds(s).Contains(DiagramRenderer.ShapeTransform(s).Invert().Transform(p)));
+    private DiagramRectangle? HitShape(Point p) => Document.Shapes
+        .Where(s => s.Kind != "group" && DiagramStructure.Visible(Document, s))
+        .OrderBy(s => DiagramStructure.Ancestors(Document, s).Count())
+        .LastOrDefault(shape =>
+        {
+            var local = DiagramRenderer.ShapeTransform(shape).Invert().Transform(p);
+            var bounds = DiagramStructure.DisplayBounds(shape);
+            return shape.Kind == DiagramCallout.Kind
+                ? DiagramCallout.Outline(bounds, DiagramCallout.Tip(bounds, shape)).FillContains(local)
+                : bounds.Contains(local);
+        });
     private DiagramConnector? HitConnector(Point p) => Document.Connectors.LastOrDefault(c=>DiagramStructure.Visible(Document,c) && Hit(c,p));
     private bool Hit(DiagramConnector c,Point p)
 
@@ -256,7 +266,8 @@ internal sealed partial class DiagramCanvas
         foreach(var c in Document.Connectors.Where(c=>_selected.Contains(c.Id)))
         {
             var route=DiagramConnectorGeometry.Route(Document,c);
-            for(var i=1;i<route.Count;i++)context.DrawLine(new Pen(WorkspaceColors.Accent,Math.Max(c.Width,2/Zoom)),route[i-1],route[i]);
+            DiagramConnectorDrawing.DrawSelectedRoute(context, c, route,
+                new Pen(WorkspaceColors.Accent, Math.Max(c.Width, 2 / Zoom)));
             if(SelectionCount!=1)continue;
             foreach(var p in new[]{route[0],route[^1]})context.DrawEllipse(Brushes.White,pen,p,4/Zoom,4/Zoom);
             var segment = DiagramConnectorGeometry.CentralSegment(route);

@@ -22,45 +22,9 @@ public static class XlsxExport
     private static readonly FontFamily ExportFont = new("Meiryo UI, Yu Gothic, Hiragino Sans, sans-serif");
     private record Piece(string Text, bool Bold = false, bool Italic = false);
 
-    public static async Task<MarkdownExportResult> WriteAsync(string destination, IReadOnlyList<WorkspaceItem> pages,
+    public static Task<MarkdownExportResult> WriteAsync(string destination, IReadOnlyList<WorkspaceItem> pages,
         Func<string, byte[]?> imageResolver, Func<string, D2Result>? d2Resolver = null, string? noteName = null)
-    {
-        var stage = Path.Combine(Path.GetTempPath(), "ViMarkdown-xlsx-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stage);
-        try
-        {
-            var collected = d2Resolver is null
-                ? await MarkdownExport.WriteAsync(stage, pages, imageResolver, pageMediaDirectories: false, noteName: noteName, renderDiagrams: true)
-                : MarkdownExport.Write(stage, pages, imageResolver, d2Resolver, pageMediaDirectories: false, noteName: noteName, renderDiagrams: true);
-            Directory.CreateDirectory(destination);
-            using var output = new ExportOutput(destination);
-            var pageFiles = new Dictionary<long, string>();
-            var errorReports = new Dictionary<long, string>();
-            foreach (var page in pages)
-            {
-                var fileName = ExportFileNames.Allocate(destination, page, ".xlsx", reserveErrorReport: collected.ErrorReports.ContainsKey(page.Id), noteName: noteName);
-                pageFiles.Add(page.Id, fileName);
-                using var stream = output.CreateFile(fileName);
-                Write(stream, page.Name,
-                    File.ReadAllText(Path.Combine(collected.Directory, collected.PageFiles[page.Id])), collected.Directory);
-            }
-            foreach (var (pageId, sourceName) in collected.ErrorReports)
-            {
-                var text = File.ReadAllText(Path.Combine(collected.Directory, sourceName));
-                var body = text[(text.IndexOf("\n\n", StringComparison.Ordinal) + 2)..];
-                var reportName = Path.GetFileNameWithoutExtension(pageFiles[pageId]) + "_error.txt";
-                output.WriteText(reportName, "対象ファイル:\n" + pageFiles[pageId] + "\n\n" + body);
-                errorReports.Add(pageId, reportName);
-            }
-            output.Commit();
-            return collected with
-            {
-                Directory = destination, PageFiles = pageFiles,
-                ErrorReports = errorReports
-            };
-        }
-        finally { Directory.Delete(stage, true); }
-    }
+        => OfficeExport.WriteAsync(destination, pages, imageResolver, d2Resolver, noteName, ".xlsx", Write);
 
     private static void Write(Stream outputStream, string name, string markdown, string mediaDirectory)
     {

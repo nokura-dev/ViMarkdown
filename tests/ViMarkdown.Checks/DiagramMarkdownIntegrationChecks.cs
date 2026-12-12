@@ -1,6 +1,6 @@
 using ViMarkdown;
 
-internal static class DiagramStep2Checks
+internal static class DiagramMarkdownIntegrationChecks
 {
     public static void Run(Action<bool, string> check)
     {

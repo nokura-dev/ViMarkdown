@@ -30,7 +30,7 @@ public sealed class LightPlusMarkdown : DocumentColorizingTransformer, IBackgrou
     private static readonly IBrush Emphasis = Brush("#7A3E9D");
     private static readonly IBrush Link = Brush("#007ACC");
     private static readonly IBrush Destination = Brush("#5B6573");
-    private static readonly IBrush Code = Brush("#A43B00");
+    private static readonly IBrush Code = WorkspaceColors.Code;
     private static readonly IBrush CodeBackground = WorkspaceColors.CodeBackground;
     private static readonly IBrush Marker = Brush("#16754A");
     private static readonly IBrush Quote = Brush("#667085");

@@ -164,8 +164,8 @@ public sealed partial class MainWindow
         var inserted = false;
         Action<string> insert = diagramId =>
         {
-            var page = workspace._store.Items().FirstOrDefault(p => p.Id == pageId && !p.IsNote)
-                ?? throw new InvalidOperationException("挿入先のページが見つかりません。図面データは保存されています。");
+            if (workspace._store.FindItem(pageId) is not { IsNote: false } page)
+                throw new InvalidOperationException("挿入先のページが見つかりません。図面データは保存されています。");
             MainWindow? target = IsVisible && _activePageId == pageId && !IsPageDetached ? this
                 : workspace._detachedEditors.GetValueOrDefault(pageId)
                     ?? (workspace._activePageId == pageId && !workspace.IsPageDetached ? workspace : null);

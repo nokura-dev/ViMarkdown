@@ -1,7 +1,7 @@
 using Avalonia;
 using ViMarkdown;
 
-internal static class DiagramStep7Checks
+internal static class DiagramStructurePersistenceChecks
 {
     public static void Run(Action<bool,string> check)
     {
@@ -28,10 +28,17 @@ internal static class DiagramStep7Checks
             var offscreen=new DiagramDocument{Shapes=[new(){Id="outside",Kind=kind,X=-132,Y=-1744,Width=556,Height=424}]};
             var diagramId=Guid.NewGuid().ToString("N");fixture.Store.SaveDiagram(diagramId,"画面外の構造図",offscreen,create:true);
             fixture.Open(diagramId);var opened=fixture.Editor;var surface=DiagramInteraction.Canvas(opened);
-            var topLeft=(Point)DiagramInteraction.Do(surface,"ToWorld",new Point(0,0))!;
-            var bottomRight=(Point)DiagramInteraction.Do(surface,"ToWorld",new Point(Math.Max(1,surface.Bounds.Width-270),surface.Bounds.Height))!;
-            check(new Rect(topLeft,bottomRight).Inflate(.01).Contains(DiagramRenderer.ContentBounds(DiagramTestSession.Document(opened))),"Vi側から負座標の構造図を開いて可視範囲へ収める: "+kind);
-            check(!DiagramTestSession.Field<bool>(opened,"_dirty") && DiagramTestSession.Document(opened).Shapes[0].Y==-1744,"初期表示の調整で座標・未保存状態を変更しない: "+kind);
+            var usableWidth = Math.Max(1, surface.Bounds.Width - 270);
+            Point ToWorld(Point point) => (Point)DiagramInteraction.Do(surface, "ToWorld", point)!;
+            var bounds = DiagramRenderer.ContentBounds(DiagramTestSession.Document(opened));
+            check(DiagramInteraction.Get<double>(surface,"Zoom") == 2 &&
+                bounds.Contains(ToWorld(new Point(usableWidth / 2, surface.Bounds.Height / 2))),
+                "負座標の構造図も初期倍率200%で表示領域の中央に開く: " + kind);
+            DiagramInteraction.Tool(opened, "全体表示");
+            var viewport = new Rect(ToWorld(default), ToWorld(new Point(usableWidth, surface.Bounds.Height)));
+            check(viewport.Inflate(.01).Contains(bounds), "全体表示で負座標の構造図を可視範囲に収める: " + kind);
+            check(!DiagramTestSession.Field<bool>(opened,"_dirty") && DiagramTestSession.Document(opened).Shapes[0].Y==-1744,
+                "初期表示と全体表示で図形座標・未保存状態を変更しない: " + kind);
             DiagramTestSession.Complete(opened.RequestCloseAsync());
         }
     }

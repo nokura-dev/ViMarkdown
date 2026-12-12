@@ -28,7 +28,8 @@ public sealed class DiagramConnector
     [JsonRequired] public DiagramEndpoint End { get; set; } = new();
     public string StartArrow { get; set; } = "none";
     public string EndArrow { get; set; } = "arrow";
-    public string Color { get; set; } = "#242424";
+    public string Color { get; set; } = "#000000";
+    public string LabelColor { get; set; } = "#000000";
     public double Width { get; set; } = DiagramDocument.DefaultStrokeWidth;
     public string LineStyle { get; set; } = "solid";
     public string Text { get; set; } = "";
@@ -55,12 +56,15 @@ public sealed class DiagramConnector
             End = endpoint;
     }
 
+    internal static bool IsValidColor(string? color) =>
+        color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
+
     public bool IsValid(ISet<string> shapes) => !string.IsNullOrWhiteSpace(Id) && Kind is "straight" or "orthogonal" &&
         Start is {IsValid:true} && End is {IsValid:true} &&
         (Start.ShapeId is null || shapes.Contains(Start.ShapeId)) && (End.ShapeId is null || shapes.Contains(End.ShapeId)) &&
         StartArrow is "none" or "arrow" or "triangle" or "diamond" or "circle" &&
         EndArrow is "none" or "arrow" or "triangle" or "diamond" or "circle" &&
-        Color is {Length:7} && Color[0]=='#' && Color.Skip(1).All(Uri.IsHexDigit) &&
+        IsValidColor(Color) && IsValidColor(LabelColor) &&
         double.IsFinite(Width) && Width is >= .5 and <= 20 && LineStyle is "solid" or "dash" or "dot" &&
         Text is not null && Text.Length<=10000 && double.IsFinite(FontSize) && FontSize is >=6 and <=200 &&
         (BendPosition is null or > 0 and < 1) &&

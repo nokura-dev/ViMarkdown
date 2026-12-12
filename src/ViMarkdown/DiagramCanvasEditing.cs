@@ -22,11 +22,11 @@ internal sealed partial class DiagramCanvas
         _undo.Clear(); _redo.Clear(); _checkpoint=Document.ToJson(); _checkpointSelection=[];
         HistoryChanged?.Invoke();
     }
-    private void RecordEdit()
+    private bool RecordEdit()
     {
         var json=Document.ToJson();
-        if(json==_checkpoint) return;
-        if(_gesture is not ("move" or "resize" or "connector-edit") || !_gestureRecorded)
+        if(json==_checkpoint) return false;
+        if(_gesture is not ("move" or "resize" or "connector-edit" or "callout-tip") || !_gestureRecorded)
         {
             _undo.Add(new(_checkpoint,_checkpointSelection));
             // Bound both entry count and approximate retained UTF-16 JSON memory.
@@ -35,6 +35,7 @@ internal sealed partial class DiagramCanvas
         }
         _redo.Clear(); _checkpoint=json; _checkpointSelection=_selected.ToArray();
         HistoryChanged?.Invoke();
+        return true;
     }
     public void Undo() => RestoreHistory(_undo,_redo);
     public void Redo() => RestoreHistory(_redo,_undo);

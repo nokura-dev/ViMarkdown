@@ -29,6 +29,17 @@ internal static class DiagramRenderingChecks
         check(DiagramTestSession.Rejects(() => DiagramRenderer.RenderPng(large)), "過大なPNGの確保を拒否");
         using var empty = new Bitmap(new MemoryStream(DiagramRenderer.RenderPng(new())));
         check(empty.PixelSize == new PixelSize(160, 100), "空の図面も表示可能");
+        foreach (var (stroke, red, green, blueChannel) in new[]
+        {
+            ("#1D4ED8", 224, 242, 254), ("#2563EB", 246, 251, 255), ("#555555", 252, 252, 252)
+        })
+        {
+            var colored = new DiagramDocument { Shapes = [new() { StrokeColor = stroke, Text = "" }] };
+            using var pixels = SkiaSharp.SKBitmap.Decode(DiagramRenderer.RenderPng(colored));
+            var fill = pixels.GetPixel(pixels.Width / 2, pixels.Height / 2);
+            check(fill.Red == red && fill.Green == green && fill.Blue == blueChannel && fill.Alpha == 255,
+                $"現行色と保存済み旧色の塗りを正しく描画: {stroke} [{fill}]");
+        }
         foreach(var size in new[]{new Size(320,60),new Size(60,320),new Size(100,100)})
         {
             var resized=new DiagramDocument{Shapes=[new(){X=0,Y=0,Width=size.Width,Height=size.Height,Text=""}]};

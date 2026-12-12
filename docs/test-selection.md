@@ -16,8 +16,8 @@
 
 | 変更例 | 対象 |
 |---|---|
-| `DocxExport.cs` | `DocxChecks` |
-| `MarkdownExport.cs`・`ExportFileNames.cs` | MD出力・docx出力・D2出力 |
+| `DocxExport.cs`・`OfficeExport.cs`・`XlsxExport.cs` | Word／Excel出力と図面の埋め込みに関係するスイート |
+| `MarkdownExport.cs`・`MarkdownExportRewriter.cs`・`ExportFileNames.cs` | Markdown・Office出力・D2・図面出力に関係するスイート |
 | `WorkspaceSearch.cs` | `WorkspaceSearchChecks` |
 | Vimキー解釈・入力・移動・編集・macOS入力 | 画面操作の回帰スイート一式（IME・履歴・フォーカス・検索・ショートカット等も含む） |
 | 個別のテストファイル | 対象スイート。`PageInkAlignmentChecks` はそのヘルパーを使う `ModeAlignmentChecks` も対象 |
@@ -51,52 +51,114 @@
 
 ## ダイアグラム：ステップと機能カテゴリ
 
-同じ検証を二重登録せず、19個の実体スイートを2つの軸で選びます。ステップスイートは短い操作フロー、機能スイートは境界値・失敗時・データ保持の検証を担当します。ステップ1〜8の操作フローと機能境界を検証します。ステップ8のスイートは追加済みですが、今回の実装後は未実行です。過去の成功記録を今回の保証には用いません。
+ダイアグラムの操作フローは機能が分かるスイート名で登録しています。`--diagram-step 1`〜`8` と旧名の `--suite DiagramStep1Checks`〜`DiagramStep8Checks` でも同じ操作フローを選択できます。
 
-| スイート | 対応ステップ | 主な保証範囲 |
-|---|---|---|
-| DiagramStep1Checks | 1 | 起動ボタン位置、固定ID、空図面保存、同一IDの再編集 |
-| DiagramStep2Checks | 2 | 図形作成→本文参照→PNG解決→再編集、新しい行への独立した内容取込 |
-| DiagramStep3Checks | 3 | 実タイマーの下書き→ウィンドウ・DB再起動→復元→確定、保存途中の参照重複防止 |
-| DiagramStep4Checks | 4 | 採用図形の配置・変形・文字・保存・表示倍率 |
-| DiagramStep5Checks | 5 | ツールバーUndo／Redo、実クリップボードのカット／貼り付け、右クリック構成、整列・固定ID保存 |
-| DiagramStep6Checks | 6 | 実ポインター接続・中継点／線分編集・再接続・Undo／Redo、保存→本文PNG→再編集 |
-| DiagramEditingChecks | 4・5・6 | 36種類の描画（一覧35種類＋テキスト）、線付きコピーのID対応、接続図形削除・内容置換と履歴、保存対象の維持 |
-| DiagramConnectorChecks | 6 | 旧版互換、線モデル異常系、接続追従・経路、全線種／矢印のPNG |
-| DiagramStep7Checks | 7 | コンテナ内の図形・画像をグループ化→折りたたみ→下書き→本保存→本文PNG→再編集 |
-| DiagramStructureChecks | 7 | 実ポインターでのグループ移動／拡大縮小／内部編集、入れ子・自動拡張・循環拒否・レーン管理 |
-| DiagramAssetChecks | 7 | PNG／JPEG／SVG、外部参照拒否、素材のJSON保持・重複排除・コピー・削除／Undo・破損拒否 |
-| DiagramStep8Checks | 8 | 外部JSON内容置換→固定ID／名前保持→JSON書き出し→本保存／本文参照保持 |
-| DiagramExportChecks | 8 | 外部JSON・ファイル失敗、md相対画像化・エラー、OfficeへのPNG埋め込み |
-| DiagramModelChecks | 1・2・3 | JSON必須項目・版・寸法・ID・文字の保持と不正データ拒否 |
-| DiagramStorageChecks | 1・3 | 新規／更新、下書き分離、失敗時の既存データ保持、再接続・バックアップ |
-| DiagramCanvasChecks | 2 | パレット操作、実ポインターイベントでの選択・移動、文字入力とJSON保存 |
-| DiagramRenderingChecks | 2 | PNG形式・寸法・実画素、選択枠非出力、過大画像拒否、名称メモ非表示 |
-| DiagramImportChecks | 2の調整 | 取込・置換の取消、ID・名前・挿入先保持、元図面の不変性 |
-| DiagramLifecycleChecks | 1・2・3 | 呼び出し取消・ページ切替、実タイマー・省略、終了確認、保存失敗・壊れた下書き |
+| 旧ステップ | 現在の操作フロー |
+|---|---|
+| 1 | `DiagramOpenSaveChecks` |
+| 2 | `DiagramMarkdownIntegrationChecks` |
+| 3 | `DiagramDraftRecoveryChecks` |
+| 4 | `DiagramShapeToolbarChecks` |
+| 5 | `DiagramClipboardChecks` |
+| 6 | `DiagramConnectorInteractionChecks` |
+| 7 | `DiagramStructurePersistenceChecks` |
+| 8 | `DiagramFileRoundTripChecks` |
+
+カテゴリは `diagram-model`・`diagram-storage`・`diagram-canvas`・`diagram-rendering`・`diagram-import`・`diagram-recovery`・`diagram-editing`・`diagram-connectors`・`diagram-structures`・`diagram-assets`・`diagram-clipboard`・`diagram-export` です。カテゴリと `--suite` の選択が重なってもスイートは1回だけ実行します。
 
 ```sh
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 1
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 2
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 3
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 6
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 7
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 8
-dotnet run --project tests/ViMarkdown.Checks -- --category diagram-export
-dotnet run --project tests/ViMarkdown.Checks -- --category diagram-structures
 dotnet run --project tests/ViMarkdown.Checks -- --category diagram-connectors
-dotnet run --project tests/ViMarkdown.Checks -- --category diagram-storage
-dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 3 --category diagram-recovery
+dotnet run --project tests/ViMarkdown.Checks -- --category diagram-clipboard
+dotnet run --project tests/ViMarkdown.Checks -- --suite DiagramFileRoundTripChecks
 ```
 
-カテゴリは `diagram-model`・`diagram-storage`・`diagram-canvas`・`diagram-rendering`・`diagram-import`・`diagram-recovery`・`diagram-editing`・`diagram-connectors`・`diagram-structures`・`diagram-assets`・`diagram-export`。必要なステップ操作フローも選びます。ステップ／カテゴリ／`--suite` を重ねてもスイートは1回だけ実行します。手動グループと `--affected` は併用せず、`--all` はグループ指定より優先します。不明なグループはエラーです。
-
-通常のリグレッションは従来どおり `--affected` を使用します。`TestImpactRules` はモデル変更ならダイアグラム全スイート、復元UIだけならライフサイクル＋ステップ3、PNG描画なら画素検証＋描画・保存を利用するUIフローを選びます。DB下書き変更は単体保存だけでなく、保存を経由するキャンバス・取込・各ステップも対象にします。個別テストの変更はそのスイートのみ、共通の `DiagramTestSession`／`DiagramInteraction` は19スイートです。選択機構の変更、未登録入力、共有の初期化・DBスキーマ等は全件を維持します。
-
-`AffectedChecksChecks` でこれらの対象集合が過不足なく一致すること、グループの重複排除・全件優先・不正指定を検証します。ファイル追加／削除や実行環境変更による初回全件選択は引き続き維持し、基準ができた後の局所変更を絞り込みます。
+`TestImpactRules` は、図形モデル・パレット・ポートの変更でダイアグラム全スイートを選びます。クリップボードの画像転送処理では通常画像と図面の両方を選びます。ポインター処理や接続線描画を分割したファイルは、元のファイルと同じ影響範囲を持ちます。
 
 テストは一時DBを使用し、復元テストでは確定保存・下書き破棄を通さずにウィンドウと接続を解放し、同じDBを再起動します。これは復元データの保持・検出・再読込の自動検証であり、OSの強制終了や停電、実機のIME・ネイティブD&D・クリップボードを網羅するものではありません。
 
+
+## 現在のテストスイート一覧（54件）
+
+### Markdown・エディタ・Vim（17件）
+
+| スイート | 主なテスト項目 |
+|---|---|
+| `ProjectionChecks` | Markdown表示単位と原文位置、コードサンプル、絵文字・結合文字 |
+| `LayoutChecks` | 見出し・コード・折り返しの行高、カーソル、チェックボックスの描画位置 |
+| `MarkdownSyntaxChecks` | リスト・引用・リンク・タスク、表の列揃え・セル移動・3モードでのリサイズ |
+| `NavigationChecks` | 引用符・リスト・リンク・コードフェンス・空行を含む表示上の移動 |
+| `PageInkAlignmentChecks` | ページ・表示モード・表示倍率をまたいだ文字の描画開始位置 |
+| `ModeAlignmentChecks` | 挿入・整形表示の切り替え時の行高・カーソル・スクロール位置 |
+| `InsertLineEmphasisChecks` | 挿入モードの行番号・現在行の下線・折り返しへの追従 |
+| `MarkdownHighlightChecks` | 原文の配色・フォント、コードフェンス編集とUndo後の色分け |
+| `EditorViewChecks` | エディタ画面の構成、同梱フォント、表示切り替え時の原文保持 |
+| `FocusChecks` | 一覧・検索欄・エディタへのフォーカス移動、一覧再構築後の保持 |
+| `ImeChecks` | IME未確定文字の表示・候補位置・確定・取消 |
+| `VimCommandChecks` | キー解釈、移動・編集・選択・置換・検索・Exコマンド |
+| `MovementAuditChecks` | 書記素・行・単語移動、ビジュアル選択・矩形選択、単語検索 |
+| `LineEndEditingChecks` | `d$`・`D`・`x`・`2x`の行末動作、位置・改行・削除レジスタ |
+| `ParagraphNavigationChecks` | 段落移動と文頭・文末・空文書での停止 |
+| `LineBreakChecks` | LF・CRLF・CR、連続空行、行頭タブ、`<br>`と原文の位置対応 |
+| `ScrollChecks` | 挿入・ノーマル・ビジュアルのスクロール範囲、つまみ、カーソルの可視性 |
+
+### ワークスペース（11件）
+
+| スイート | 主なテスト項目 |
+|---|---|
+| `PaneNavigationChecks` | 期間・ノート・ページ・検索結果のキーボード移動とフォーカス |
+| `TrashChecks` | 論理削除・期限切れ・復元、削除済み図面の参照復旧 |
+| `WorkspaceChecks` | DB移行、自動保存、ノートとページの所属、期間・並び順の復元 |
+| `WorkspaceSearchChecks` | 検索範囲、改行ごとの一致位置、結果の移動・ハイライト |
+| `WorkspaceShortcutChecks` | 作成・改名・検索等のショートカット、新規ページの自動命名 |
+| `WorkspaceMenuChecks` | 一覧のメニュー項目、選択や未分類に応じた有効化、各操作への接続 |
+| `DetachedEditorChecks` | 別窓の編集・保存・検索、親ウィンドウとの連携、終了時の復帰 |
+| `PageMoveChecks` | 単一・複数ページの移動、選択・本文・カーソル位置の保持 |
+| `WindowPlacementChecks` | 位置・サイズ・最大化状態の復元、破損設定や最小サイズ |
+| `WorkspacePaneChecks` | ペインの折りたたみ・幅調整、最小画面での表示、ページ行の配置 |
+| `HistoryChecks` | Undo／Redoの本文・カーソル復元、履歴境界での動作 |
+
+### 画像・出力・D2（6件）
+
+| スイート | 主なテスト項目 |
+|---|---|
+| `MediaChecks` | 表と画像の表示・移動、SQLite画像、画像クリップボードの寿命 |
+| `ImageSizingChecks` | 画像の縦横比・描画寸法・DPI、破損メタデータ |
+| `ExportChecks` | Markdown出力の名前衝突、相対メディア参照、欠損の代替画像、既存ファイル保護 |
+| `DocxChecks` | Wordの書式・表・画像・D2と欠損時のレポート |
+| `D2PolicyChecks` | ローカルPNG／JPEGの参照検査、非対応構文と壊れた画像の拒否 |
+| `D2Checks` | D2フェンス・描画キャッシュ・エラー・出力。実CLIは `--d2` 指定時 |
+
+### ダイアグラム（19件）
+
+| スイート | 主なテスト項目 |
+|---|---|
+| `DiagramModelChecks` | 図面JSONの必須項目・寸法・ID・文字・旧データ、異常値の拒否 |
+| `DiagramStorageChecks` | 保存・更新・下書き分離、再接続・バックアップ、失敗時の既存データ |
+| `DiagramCanvasChecks` | パレットからの追加・移動・文字編集、方向別の範囲選択、保存 |
+| `DiagramRenderingChecks` | PNGの寸法・画素・現行色と旧色、選択枠の除外、過大画像の拒否 |
+| `DiagramImportChecks` | 既存図面の取込・置換・取消、ID・名前・挿入先の保持 |
+| `DiagramLifecycleChecks` | 呼び出し・終了の確認、ページ切替後の挿入、下書きと保存失敗 |
+| `DiagramOpenSaveChecks` | 起動ボタン、固定ID、空図面の保存、同じ図面の再編集 |
+| `DiagramMarkdownIntegrationChecks` | 本文参照の挿入、PNG解決、再編集時の重複防止、図面間の独立性 |
+| `DiagramDraftRecoveryChecks` | 自動下書きから再起動・復元・確定、途中保存からの二重挿入防止 |
+| `DiagramEditingChecks` | 図形描画・吹き出しの配置、線付きコピー、削除・内容置換と履歴 |
+| `DiagramConnectorChecks` | 接続経路・図形移動への追従、旧ポートID・保存済み中継点、線種・矢印 |
+| `DiagramShapeToolbarChecks` | 図形の回転・反転・ズーム、図形と接続線の色の一括設定・保存 |
+| `DiagramClipboardChecks` | 編集用データと2倍画像のコピー、外部PNG貼り付け、カット・Undo／Redo |
+| `DiagramConnectorInteractionChecks` | 接続線の作成・中央ハンドル・端点の付け替え、現行プロパティ、履歴 |
+| `DiagramStructureChecks` | グループ・コンテナ・レーンの移動／拡縮、入れ子・所属・循環拒否 |
+| `DiagramAssetChecks` | PNG・JPEG・SVG、外部参照拒否、画像の保存・重複排除・削除 |
+| `DiagramStructurePersistenceChecks` | 図形と画像の階層・グループ・折りたたみの下書きと保存・再編集 |
+| `DiagramExportChecks` | 外部JSON、Markdown画像化と欠損レポート、Word／ExcelへのPNG埋め込み |
+| `DiagramFileRoundTripChecks` | 外部JSONの取込・書き出し、図面ID・名前・本文参照を保持した保存 |
+
+### テスト選択（1件）
+
+| スイート | 主なテスト項目 |
+|---|---|
+| `AffectedChecksChecks` | 影響範囲・成功記録・全件実行の優先、旧名・カテゴリ・不正指定 |
+
+## 過去の検証記録
 
 2026-11-28のダイアグラム追加時の検証結果：
 
@@ -112,4 +174,4 @@ dotnet run --project tests/ViMarkdown.Checks -- --diagram-step 3 --category diag
 
 2026-11-28のステップ7検証：初回の `--affected` は新規入力・依存関係の追加により52/52スイートを選択し、3,009チェック成功。最終調整後は関連17/52スイート・277チェック成功。ログ：`/tmp/vimarkdown-step7-affected.log`、`/tmp/vimarkdown-step7-final-affected.log`。
 
-ステップ8追加後は全54スイート・ダイアグラム19スイートです。今回はコンパイル確認のみで、追加スイートと直近修正を含む回帰は未実行です。選択範囲出力は優先度Bの後続対応として対象に含めません。
+ステップ8追加時点では全54スイート・ダイアグラム19スイートでした。当時はコンパイル確認のみで、追加スイートと直近修正を含む回帰は実行していません。
