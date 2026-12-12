@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Syntax;
 using Markdig.Extensions.Tables;
@@ -12,22 +13,26 @@ namespace ViMarkdown;
 public static class Projection
 {
     private static readonly MarkdownPipeline Pipeline = MarkdownPipelines.Projection;
+    private static readonly Regex BreakTag = new(@"\A<br[ \t\r\n]*/?>\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static IReadOnlyList<DisplayUnit> Build(string source)
     {
         var output = new List<DisplayUnit>();
         void Add(string text, int start, double size = Typography.Body, bool bold = false,
-            bool italic = false, bool code = false)
+            bool italic = false, bool code = false, int? codeBlockStart = null)
         {
-            var indices = StringInfo.ParseCombiningCharacters(text);
-            for (var i = 0; i < indices.Length; i++)
+            for (var offset = 0; offset < text.Length;)
             {
-                var end = i + 1 < indices.Length ? indices[i + 1] : text.Length;
-                output.Add(new(text[indices[i]..end], Math.Clamp(start + indices[i], 0, source.Length),
-                    Math.Clamp(start + end, 0, source.Length), size, bold, italic, code));
+                var end = offset + StringInfo.GetNextTextElementLength(text.AsSpan(offset));
+                output.Add(new(text[offset..end], Math.Clamp(start + offset, 0, source.Length),
+                    Math.Clamp(start + end, 0, source.Length), size, bold, italic, code, CodeBlockStart: codeBlockStart));
+                offset = end;
             }
         }
-        void Inline(ContainerInline container, double size, bool bold = false, bool italic = false, bool strike = false, string? linkUrl = null)
+        void Inline(ContainerInline container, double size, bool bold = false, bool italic = false,
+            bool strike = false, string? linkUrl = null, bool renderBreakTags = false,
+            bool preserveLeadingTabs = false)
         {
             var firstUnit = output.Count;
             foreach (var node in container)
@@ -42,8 +47,11 @@ public static class Projection
                         var start = code.Span.Start;
                         while (start < source.Length && source[start] == '`') start++;
                         while (start < code.Span.End && source[start] == ' ' && code.Content.Length > 0
-                               && source[start..].StartsWith(code.Content) == false) start++;
+                               && !source.AsSpan(start).StartsWith(code.Content.AsSpan(), StringComparison.CurrentCulture)) start++;
                         Add(code.Content, start, size, bold, italic, true);
+                        break;
+                    case HtmlInline html when renderBreakTags && BreakTag.IsMatch(html.Tag):
+                        output.Add(new("\n", html.Span.Start, html.Span.End + 1, size, bold, italic));
                         break;
                     case LineBreakInline line:
                         // This editor preserves source line breaks even when
@@ -52,34 +60,44 @@ public static class Projection
                         var breakStart = Math.Clamp(line.Span.Start, 0, source.Length);
                         while (breakStart < source.Length && source[breakStart] is not ('\r' or '\n'))
                             breakStart++;
-                        var breakEnd = breakStart;
-                        if (breakEnd < source.Length)
-                        {
-                            breakEnd++;
-                            if (source[breakStart] == '\r' && breakEnd < source.Length && source[breakEnd] == '\n')
-                                breakEnd++;
-                        }
+                        var breakEnd = breakStart < source.Length
+                            ? LineBreakEnd(breakStart, source.Length) : breakStart;
                         output.Add(new("\n", breakStart, breakEnd, size, bold, italic));
+                        if (preserveLeadingTabs)
+                        {
+                            // Paragraph parsing discards leading tabs on continuation lines.
+                            for (var offset = breakEnd; offset < source.Length && source[offset] == '\t'; offset++)
+                                Add("\t", offset, size, bold, italic);
+                        }
                         break;
                     case EmphasisInline emphasis:
                         Inline(emphasis, size, bold || (emphasis.DelimiterChar != '~' && emphasis.DelimiterCount == 2),
                             italic || (emphasis.DelimiterChar != '~' && emphasis.DelimiterCount == 1),
-                            strike || emphasis.DelimiterChar == '~', linkUrl);
+                            strike || emphasis.DelimiterChar == '~', linkUrl, renderBreakTags, preserveLeadingTabs);
                         break;
                     case LinkInline link when link.IsImage:
+                        // An optional Markdown title (including a diagram memo) is source-only.
+                        // Resolve the URL alone; never display or synchronize link.Title.
                         output.Add(new("[画像]", link.Span.Start, link.Span.End + 1, size, ImageUrl: link.Url ?? ""));
                         break;
                     case TaskList task:
                         var taskStart = source.IndexOf('[', Math.Clamp(task.Span.Start, 0, source.Length));
                         if (taskStart < 0) taskStart = task.Span.Start;
                         output.Add(new(task.Checked ? "☑" : "☐", taskStart, Math.Min(source.Length, taskStart + 3),
-                            Math.Max(size, Typography.Checkbox), TaskOffset: taskStart));
+                            Typography.Checkbox, TaskOffset: taskStart));
                         break;
                     case LinkInline link:
-                        Inline(link, size, bold, italic, strike, link.Url);
+                        var url = link.Url;
+                        var urlSpan = link.Reference?.UrlSpan ?? link.UrlSpan;
+                        // Markdown unescapes the doubled backslash at the start of a UNC path.
+                        if (url is not null && url.StartsWith('\\') && !url.StartsWith(@"\\", StringComparison.Ordinal) &&
+                            urlSpan.Start >= 0 && urlSpan.Start + 1 < source.Length &&
+                            source[urlSpan.Start] == '\\' && source[urlSpan.Start + 1] == '\\')
+                            url = "\\" + url;
+                        Inline(link, size, bold, italic, strike, url, renderBreakTags, preserveLeadingTabs);
                         break;
                     case ContainerInline nested:
-                        Inline(nested, size, bold, italic, strike, linkUrl);
+                        Inline(nested, size, bold, italic, strike, linkUrl, renderBreakTags, preserveLeadingTabs);
                         break;
                     default:
                         if (node.Span.Start >= 0 && node.Span.End < source.Length)
@@ -88,31 +106,46 @@ public static class Projection
                 }
             }
             for (var i = firstUnit; i < output.Count; i++)
-                output[i] = output[i] with { Strike = output[i].Strike || strike, LinkUrl = output[i].LinkUrl ?? linkUrl };
+            {
+                if (i > firstUnit && output[i - 1].TaskOffset.HasValue && output[i].Text == " ")
+                    output[i] = output[i] with { Size = Typography.CheckboxSeparator };
+                var unit = output[i];
+                if ((strike && !unit.Strike) || (linkUrl is not null && unit.LinkUrl is null))
+                    output[i] = unit with { Strike = unit.Strike || strike, LinkUrl = unit.LinkUrl ?? linkUrl };
+            }
         }
+        bool IsTagBreak(DisplayUnit unit) => unit.Text == "\n" &&
+            unit.End - unit.Start >= 4 && source[unit.Start] == '<';
+
         // List container spans can include trailing blank lines. Measure the
         // source gap from the final content block so those lines are not lost.
         int ContentEnd(Block block)
             => block is ContainerBlock { Count: > 0 } container
                 ? ContentEnd(container[container.Count - 1]) : block.Span.End + 1;
 
-        void AddSourceGap(Block previous, int nextStart)
+        int LineBreakEnd(int start, int limit)
+            => source[start] == '\r' && start + 1 < limit && source[start + 1] == '\n'
+                ? start + 2 : start + 1;
+
+        void AddSourceGap(int start, int end, bool skipTerminator = false)
         {
-            var gapStart = Math.Clamp(previous is ListBlock ? ContentEnd(previous) : previous.Span.End + 1, 0, source.Length);
-            var gapEnd = Math.Clamp(nextStart, gapStart, source.Length);
-            var firstBreakEnd = gapStart;
-            var breaks = 0;
-            for (var i = gapStart; i < gapEnd; i++)
+            start = Math.Clamp(start, 0, source.Length);
+            end = Math.Clamp(end, start, source.Length);
+            for (var offset = start; offset < end;)
             {
-                if (source[i] is not ('\r' or '\n')) continue;
-                if (source[i] == '\r' && i + 1 < gapEnd && source[i + 1] == '\n') i++;
-                if (++breaks == 1) firstBreakEnd = i + 1;
+                if (source[offset] is not ('\r' or '\n'))
+                {
+                    offset++;
+                    continue;
+                }
+                var next = LineBreakEnd(offset, end);
+                if (!skipTerminator) output.Add(new("\n", offset, next));
+                skipTerminator = false;
+                offset = next;
             }
-            // Preserve the existing collapsed paragraph gap separately from
-            // fixed block spacing, with its real source range for navigation.
-            if (breaks >= 2)
-                output.Add(new("\n", firstBreakEnd, gapEnd));
         }
+
+        int BlockEnd(Block block) => block is ListBlock ? ContentEnd(block) : block.Span.End + 1;
 
         IReadOnlyList<DisplayUnit> PrefixUnits(string prefix, int contentOffset)
         {
@@ -158,23 +191,27 @@ public static class Projection
                 ? group.Cast<Block>() : new[] { block }).OrderBy(block => block.Span.Start);
             foreach (var block in orderedBlocks)
             {
-                // Preserve up to one source blank line, including between D2
-                // fences. Object line terminators are handled separately below.
-                if (previous is not null) AddSourceGap(previous, block.Span.Start);
+                if (previous is not null)
+                    AddSourceGap(BlockEnd(previous), block.Span.Start, skipTerminator: true);
+                else if (blocks is MarkdownDocument)
+                    AddSourceGap(0, block.Span.Start);
                 var contentStart = output.Count;
                 if (block is ThematicBreakBlock)
                     output.Add(new("", block.Span.Start, block.Span.End + 1, Rule: true));
                 else if (block is Table table)
                 {
                     var rows = new List<IReadOnlyList<IReadOnlyList<DisplayUnit>>>();
+                    var pageOutput = output;
+                    output = [];
                     foreach (var row in table.OfType<TableRow>())
                     {
                         var cells = new List<IReadOnlyList<DisplayUnit>>();
                         foreach (var cell in row.OfType<TableCell>())
                         {
-                            var saved = output.ToArray(); output.Clear();
+                            output.Clear();
                             foreach (var paragraph in cell.OfType<LeafBlock>())
-                                if (paragraph.Inline is not null) Inline(paragraph.Inline, Typography.Body, row.IsHeader);
+                                if (paragraph.Inline is not null)
+                                    Inline(paragraph.Inline, Typography.Body, row.IsHeader, renderBreakTags: true);
                             // Pipe-table parsing may include the leading cell space in
                             // inline spans. Align visible literals with their source text.
                             for (var i = 0; i < output.Count; i++)
@@ -187,10 +224,11 @@ public static class Projection
                                     output[i] = unit with { Start = unit.Start + 1, End = unit.Start + 1 + unit.Text.Length };
                             }
                             if (output.Count == 0) output.Add(new(" ", cell.Span.Start, cell.Span.Start));
-                            cells.Add(output.ToArray()); output.Clear(); output.AddRange(saved);
+                            cells.Add(output.ToArray());
                         }
                         rows.Add(cells);
                     }
+                    output = pageOutput;
                     output.Add(new("", block.Span.Start, block.Span.End + 1, Table: rows,
                         Alignments: table.ColumnDefinitions.Select(c => c.Alignment switch {
                             TableColumnAlign.Center => TextAlignment.Center,
@@ -212,7 +250,8 @@ public static class Projection
                 }
                 else if (block is LeafBlock { Inline: not null } leaf)
                     Inline(leaf.Inline, block is HeadingBlock h ? (32 - h.Level * 2) * Typography.RichScale : Typography.Body,
-                        block is HeadingBlock || block is DefinitionTerm);
+                        block is HeadingBlock || block is DefinitionTerm, renderBreakTags: block is ParagraphBlock,
+                        preserveLeadingTabs: block is ParagraphBlock && blocks is MarkdownDocument);
                 else if (block is FencedCodeBlock d2 && D2Renderer.IsD2(d2))
                     output.Add(new("", block.Span.Start, block.Span.End + 1, D2Code: D2Renderer.Code(d2)));
                 else if (block is CodeBlock code)
@@ -221,17 +260,31 @@ public static class Projection
                     for (var i = 0; i < code.Lines.Count; i++)
                     {
                         var line = code.Lines.Lines[i];
-                        Add(line.Slice.ToString(), line.Slice.Start, Typography.Code, code: true);
-                        Add("\n", Math.Min(source.Length, line.Slice.End + 1));
+                        Add(line.Slice.ToString(), line.Slice.Start, Typography.Code, code: true, codeBlockStart: code.Span.Start);
+                        var end = Math.Clamp(line.Slice.End + 1, 0, source.Length);
+                        if (end < source.Length && (source[end] is '\r' or '\n'))
+                            output.Add(new("\n", end, LineBreakEnd(end, source.Length),
+                                CodeBlockStart: code.Span.Start));
                     }
                 }
                 else if (block is ListBlock listBlock) Blocks(listBlock, prefix);
                 else if (block is ListItemBlock item)
                 {
-                    var marker = blocks is ListBlock { IsOrdered: true } ? $"{listIndex++}. " : "• ";
+                    var marker = blocks is ListBlock { IsOrdered: true } ? $"{listIndex++}. "
+                        : item.FirstOrDefault() is ParagraphBlock { Inline.FirstChild: TaskList } ? "" : "• ";
                     Blocks(item, prefix + "    ");
-                    var first = output.FindIndex(contentStart, u => u.Text.Trim().Length > 0);
-                    if (first >= 0)
+                    if (marker.Length == 0)
+                    {
+                        var task = output.FindIndex(contentStart, unit => unit.TaskOffset.HasValue);
+                        if (task >= 0)
+                        {
+                            var taskStart = output[task].Start;
+                            output.RemoveRange(contentStart, task - contentStart);
+                            if (prefix.Length > 0)
+                                output.InsertRange(contentStart, PrefixUnits(prefix, taskStart));
+                        }
+                    }
+                    else if (output.FindIndex(contentStart, u => u.Text.Trim().Length > 0) >= 0)
                     {
                         // Replace the first continuation indent with the item marker.
                         if (output[contentStart].Text == prefix + "    ") output.RemoveAt(contentStart);
@@ -251,22 +304,34 @@ public static class Projection
                 if (block is LeafBlock && prefix.Length > 0)
                 {
                     for (var i = output.Count - 1; i >= contentStart; i--)
-                        if (i == contentStart || output[i - 1].Text.EndsWith('\n'))
-                            output.InsertRange(i, PrefixUnits(prefix, output[i].Start));
+                    {
+                        var offset = output[i].Start;
+                        if (i > contentStart && IsTagBreak(output[i - 1]))
+                            output.Insert(i, new(prefix, offset, offset));
+                        else if (i == contentStart || output[i - 1].Text.EndsWith('\n'))
+                            output.InsertRange(i, PrefixUnits(prefix, offset));
+                    }
                 }
-                // Horizontal rules already reserve and terminate one visual line
-                // in RichTextLayout. Another newline would add a synthetic blank.
-                // D2 objects reserve complete lines in RichTextLayout as well.
-                // Code lines and nested blocks also already terminate their output.
-                if (output.Count > 0 && !output[^1].Rule && output[^1].D2Code is null && !output[^1].Text.EndsWith('\n'))
-                    Add("\n", Math.Min(source.Length, block.Span.End + 1));
+                // Rules, tables and D2 objects terminate their own visual lines.
+                // A trailing HTML break is separate from the source line terminator.
+                if (output.Count > contentStart && !output[^1].Rule &&
+                    output[^1].D2Code is null && output[^1].Table is null &&
+                    (!output[^1].Text.EndsWith('\n') ||
+                     block is ParagraphBlock && IsTagBreak(output[^1])))
+                {
+                    var end = Math.Clamp(block.Span.End + 1, 0, source.Length);
+                    while (end < source.Length && source[end] is ' ' or '\t') end++;
+                    if (end < source.Length && (source[end] is '\r' or '\n'))
+                        output.Add(new("\n", end, LineBreakEnd(end, source.Length)));
+                }
                 if ((block is HeadingBlock { IsSetext: false, Level: <= 3 } ||
                     block is ListBlock && blocks is not ListItemBlock) && output.Count > contentStart)
                     output[^1] = output[^1] with { BottomSpacing = Typography.HeadingSpacing };
                 previous = block;
             }
-            if (blocks is MarkdownDocument && previous is ListBlock)
-                AddSourceGap(previous, source.Length);
+            if (blocks is MarkdownDocument)
+                AddSourceGap(previous is null ? 0 : BlockEnd(previous), source.Length,
+                    skipTerminator: previous is not null);
         }
         Blocks(Markdown.Parse(source, Pipeline));
         if (output.Count == 0) output.Add(new(" ", 0, 0));

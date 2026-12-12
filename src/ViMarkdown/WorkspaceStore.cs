@@ -24,7 +24,8 @@ public sealed partial class WorkspaceStore : IDisposable
         }
     }
     public void PurgeExpired(DateTimeOffset now) => Execute(
-        "DELETE FROM items WHERE is_note=0 AND deleted_at IS NOT NULL AND deleted_at<=$cutoff",
+        "DELETE FROM items WHERE is_note=0 AND deleted_at<=$cutoff; " +
+        "DELETE FROM diagrams WHERE deleted_at<=$cutoff;",
         ("$cutoff", now.ToUniversalTime().Subtract(TimeSpan.FromDays(30)).Ticks));
 
     public string AddImage(byte[] data)
@@ -71,12 +72,29 @@ public sealed partial class WorkspaceStore : IDisposable
         using var command = CreateCommand(sql, parameters);
         command.ExecuteNonQuery();
     }
-    public List<WorkspaceItem> Items() => ReadItems(false);
-    public List<WorkspaceItem> TrashItems() => ReadItems(true);
-    private List<WorkspaceItem> ReadItems(bool deleted)
+    private static string ItemColumns(bool includeBody)
+        => includeBody ? "id,note_id,name,is_note,body,updated_at,deleted_at"
+            : "id,note_id,name,is_note,'',updated_at,deleted_at";
+
+    public List<WorkspaceItem> Items() => ReadItems(deleted: false, includeBody: true);
+    public List<WorkspaceItem> TrashItems() => ReadItems(deleted: true, includeBody: true);
+
+    // List rows use the same item type for sorting and selection, with an empty body.
+    internal List<WorkspaceItem> ItemSummaries() => ReadItems(deleted: false, includeBody: false);
+
+    internal WorkspaceItem? FindItem(long? id, bool includeBody = true)
+    {
+        if (!id.HasValue) return null;
+        using var command = CreateCommand(
+            $"SELECT {ItemColumns(includeBody)} FROM items WHERE id=$id AND deleted_at IS NULL", ("$id", id.Value));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadItem(reader) : null;
+    }
+
+    private List<WorkspaceItem> ReadItems(bool deleted, bool includeBody)
     {
         using var command = CreateCommand(
-            "SELECT id,note_id,name,is_note,body,updated_at,deleted_at FROM items WHERE deleted_at IS " +
+            $"SELECT {ItemColumns(includeBody)} FROM items WHERE deleted_at IS " +
             (deleted ? "NOT NULL ORDER BY deleted_at DESC,id" : "NULL ORDER BY is_note DESC,name COLLATE NOCASE,id"));
         using var reader = command.ExecuteReader();
         var items = new List<WorkspaceItem>();

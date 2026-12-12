@@ -15,6 +15,23 @@ internal static class ToolbarButtons
     // Small, font-independent outline icons on a 16 × 16 grid.
     private static readonly Dictionary<string, string> Icons = new()
     {
+        ["table"] = "M2,2 H14 V14 H2 Z M2,6 H14 M2,10 H14 M6,2 V14 M10,2 V14",
+        ["list"] = "M2,4 H3 M6,4 H14 M2,8 H3 M6,8 H14 M2,12 H3 M6,12 H14",
+        ["code"] = "M5,3 L1,8 L5,13 M11,3 L15,8 L11,13 M9,2 L7,14",
+        ["layers"] = "M2,5 L8,2 L14,5 L8,8 Z M2,8 L8,11 L14,8 M2,11 L8,14 L14,11",
+        ["copy"] = "M6,12 H2 V2 H5 M9,2 H11 V6 M5,1 H9 V4 H5 Z M6,6 H15 V15 H6 Z",
+        ["image"] = "M1,2 L15,2 L15,14 L1,14 Z M1,11 L5,7 L9,11 L12,8 L15,11 M10,5 L11,5",
+        ["snap"] = "M3,2 L3,9 A5,5 0 0 0 13,9 L13,2 L10,2 L10,9 A2,2 0 0 1 6,9 L6,2 Z M3,5 L6,5 M10,5 L13,5",
+        ["flip-horizontal"] = "M8,1 L8,15 M1,4 L5,2 L5,14 L1,12 Z M15,4 L11,2 L11,14 L15,12 Z",
+        ["flip-vertical"] = "M1,8 L15,8 M4,1 L2,5 L14,5 L12,1 Z M4,15 L2,11 L14,11 L12,15 Z",
+        ["rotate-clockwise"] = "M12,6 A5,5 0 1 0 13,10 M12,2 L12,6 L8,6",
+        ["change-shape"] = "M1,2 H6 V7 H1 Z M8,4 H14 M12,2 L14,4 L12,6 M10,8 L14,12 L10,16 L6,12 Z",
+        ["diagram"] = "M5,1 L11,1 L11,5 L5,5 Z M8,5 L8,8 M2,8 L14,8 M2,8 L2,11 M14,8 L14,11 M0,11 L5,11 L5,15 L0,15 Z M11,11 L16,11 L16,15 L11,15 Z",
+        ["save"] = "M2,2 L12,2 L14,4 L14,14 L2,14 Z M5,2 L5,6 L11,6 L11,2 M5,14 L5,9 L11,9 L11,14",
+        ["connect"] = "M2,13 L6,13 L6,4 L14,4 M11,1 L14,4 L11,7",
+        ["text"] = "M2,3 L14,3 M8,3 L8,14 M5,14 L11,14",
+        ["group"] = "M1,1 L15,1 L15,15 L1,15 Z M4,4 L9,4 L9,9 L4,9 Z M7,7 L12,7 L12,12 L7,12",
+        ["align"] = "M2,2 L2,14 M5,4 L14,4 M5,8 L11,8 M5,12 L14,12",
         ["menu"] = "M2,4 L14,4 M2,8 L14,8 M2,12 L14,12",
         ["collapse"] = "M10,3 L5,8 L10,13",
         ["expand"] = "M6,3 L11,8 L6,13",
@@ -36,8 +53,8 @@ internal static class ToolbarButtons
 
     public static Path CreateIcon(string icon, IBrush? stroke = null) => new()
     {
-        Data = Geometry.Parse(Icons[icon]), Stroke = stroke ?? WorkspaceColors.Muted,
-        StrokeThickness = 1.25, Width = 16, Height = 16, Stretch = Stretch.Uniform
+        Data = Geometry.Parse(Icons[icon]), Stroke = stroke ?? (icon == "copy" ? WorkspaceColors.Text : WorkspaceColors.Muted),
+        StrokeThickness = icon == "copy" ? 1.6 : 1.25, Width = 16, Height = 16, Stretch = Stretch.Uniform
     };
 
     public static Button Create(string icon, string name, string tooltip, string? tag = null)

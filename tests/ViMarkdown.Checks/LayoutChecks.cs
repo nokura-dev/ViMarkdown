@@ -12,6 +12,7 @@ internal static class LayoutChecks
 
     public static void Run(Action<bool, string> check, string? renderPath)
     {
+        CheckCheckboxAlignment(check);
         foreach (var (file, weight) in new[]
         {
             ("regular", FontWeight.Normal),
@@ -161,6 +162,43 @@ internal static class LayoutChecks
             bitmap.Render(surface);
             bitmap.Save(renderPath);
             Console.WriteLine($"Rendered {renderPath}");
+        }
+    }
+
+    private static void CheckCheckboxAlignment(Action<bool, string> check)
+    {
+        const int scale = 4, padding = 8, width = 240, height = 48;
+        foreach (var label in new[] { "Task 123", "abc123", "未着手のタスク", "表示確認 Task 123" })
+        foreach (var marker in new[] { "- [ ] ", "- [x] " })
+        {
+            using var layout = new RichTextLayout(Projection.Build(marker + label), width);
+            using var target = new RenderTargetBitmap(new PixelSize(width * scale, height * scale), new Vector(96 * scale, 96 * scale));
+            using (var context = target.CreateDrawingContext())
+            {
+                context.FillRectangle(Brushes.White, new Rect(0, 0, width, height));
+                using (context.PushTransform(Matrix.CreateTranslation(padding, padding)))
+                    layout.Draw(context);
+            }
+            using var png = new MemoryStream();
+            target.Save(png);
+            png.Position = 0;
+            using var pixels = SkiaSharp.SKBitmap.Decode(png);
+            var split = (int)Math.Round((padding + layout.Layout.HitTestTextPosition(0).Right) * scale);
+            double InkCenter(int left, int right)
+            {
+                var top = pixels.Height;
+                var bottom = -1;
+                for (var y = 0; y < pixels.Height; y++)
+                for (var x = left; x < right; x++)
+                {
+                    if (pixels.GetPixel(x, y).Red >= 160) continue;
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+                return bottom < 0 ? double.NaN : (top + bottom) / (2.0 * scale);
+            }
+            var delta = InkCenter(0, split) - InkCenter(split, pixels.Width);
+            check(Math.Abs(delta) <= .5, $"チェックボックスと本文の描画範囲の上下中央が揃う（{marker}{label}、差 {delta:F2}px）");
         }
     }
 }

@@ -157,10 +157,13 @@ public sealed partial class MainWindow
         _vimKeys += key;
         // Copy before executing: document changes and mode transitions cancel pending input.
         var input = _vimKeys;
-        if (await ExecuteVimAsync(input)) _vimKeys = "";
-        // d$ keeps the deletion start after the remaining text, just like c$.
-        // Other operators retain their existing caret correction.
-        ClampNormal(Regex.IsMatch(input, @"^(?:[1-9][0-9]*)?(?:[$hl]|d(?:[1-9][0-9]*)?\$)$")); Refresh();
+        if (await ExecuteVimAsync(input))
+        {
+            _vimKeys = "";
+            // D, d$, and x can leave the deletion start at the new line end.
+            ClampNormal(Regex.IsMatch(input, @"^(?:[1-9][0-9]*)?(?:[$hlDx]|d(?:[1-9][0-9]*)?\$)$"));
+        }
+        Refresh();
         if (_mode != EditorMode.Insert) _rich.BringCaretIntoView();
     }
     private void HandleKey(object? sender, KeyEventArgs e)

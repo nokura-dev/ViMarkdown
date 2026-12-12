@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         if (_mode == mode) { if (focusEditor) FocusEditingSurface(); return; }
         if (_mode == EditorMode.Insert) FinishBlockInsert();
         var caretY = CaretWindowY();
-        if (mode == EditorMode.Insert || _mode == EditorMode.Insert) _rich.ResetImageSizes();
+        if (mode == EditorMode.Insert || _mode == EditorMode.Insert) _rich.ResetObjectSizes();
         var atDocumentStart = (_mode == EditorMode.Insert
             ? _editor.TextArea.TextView.ScrollOffset.Y : _preview.Offset.Y) < 0.1 &&
             _pageContent.GetLineByOffset(_mode == EditorMode.Insert ? _editor.CaretOffset : _caret).LineNumber == 1;
@@ -66,6 +66,7 @@ public sealed partial class MainWindow
         }
         SyncRichContentPadding();
         _mode = mode;
+        if (mode != EditorMode.Insert) _rich.InvalidateImages();
         _anchor = mode == EditorMode.Visual ? _caret : null;
         _editor.IsVisible = mode == EditorMode.Insert;
         _preview.IsVisible = !_editor.IsVisible;

@@ -74,6 +74,7 @@ public sealed partial class MainWindow : Window
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyDownEvent, HandleVimPromptKey, RoutingStrategies.Tunnel);
         Opened += (_, _) => { SyncRichContentPadding(); Refresh(); FocusEditingSurface(); };
+        Opened += async (_, _) => await OfferDiagramRecoveryAsync(automatic: true);
     }
     private void OnPageContentChanged(object? sender, EventArgs e)
     {

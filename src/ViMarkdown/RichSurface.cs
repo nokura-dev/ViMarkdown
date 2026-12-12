@@ -56,11 +56,24 @@ public sealed class RichSurface : Control
     private readonly Dictionary<string, D2Result> _diagrams = [];
     private int _generation;
     private readonly Dictionary<int, double> _imageWidths = [];
-    private (int Offset, Rect Bounds, Point PointerStart)? _imageResize;
+    private readonly Dictionary<int, double> _tableWidths = [];
+    private (RichTextLayout.ResizeTarget Target, Point PointerStart)? _resize;
     private IPointer? _resizePointer;
-    private static readonly Cursor ImageResizeCursor = new(StandardCursorType.BottomRightCorner);
+    private static readonly Cursor ResizeCursor = new(StandardCursorType.BottomRightCorner);
     public Func<string, byte[]?>? ImageResolver { get; set; }
     public bool IsPresentation { get; set; }
+    private double _presentationScale = 1;
+    internal double PresentationScale
+    {
+        get => _presentationScale;
+        set
+        {
+            if (_presentationScale == value) return;
+            _presentationScale = value;
+            InvalidateMeasure();
+            InvalidateVisual();
+        }
+    }
     public int Caret { get; set; }
     public int? Anchor { get; set; }
     public IReadOnlyList<(int Start, int End)> SearchRanges { get; set; } = [];
@@ -68,27 +81,45 @@ public sealed class RichSurface : Control
     public event Action<int>? PositionPicked;
     public event Action<int>? TaskToggled;
     public event Action<byte[]>? ImageCopyRequested;
+    public event Action<string>? DiagramEditRequested;
+    public event Action<int>? DiagramCreateRequested;
+    public event Action<int>? DiagramChooseRequested;
     public RichSurface()
     {
         Focusable = true;
         ClipToBounds = true;
-        var copyImage = new MenuItem { Header = "クリップボードへコピー" };
-        var imageMenu = new ContextMenu { ItemsSource = new[] { copyImage } };
+        var copyImage = new MenuItem { Header = "クリップボードへコピー", Icon = ToolbarButtons.CreateIcon("copy") };
+        var editDiagram = new MenuItem { Header = "ダイアグラムを編集", Icon = ToolbarButtons.CreateIcon("diagram"), IsVisible = false };
+        var chooseDiagram = new MenuItem { Header = "ダイアグラム", Icon = ToolbarButtons.CreateIcon("diagram") };
+        var contextOffset=0;
+        chooseDiagram.ItemsSource = DiagramPicker.CreateMenuItems(
+            () => DiagramCreateRequested?.Invoke(contextOffset),
+            () => DiagramChooseRequested?.Invoke(contextOffset));
+        string? contextDiagram = null;
+        var diagramSeparator = new Separator();
+        var imageMenu = new EditorContextMenu { ItemsSource = new Control[] { copyImage, diagramSeparator, editDiagram, chooseDiagram } };
+        editDiagram.Click += (_, _) => { if (contextDiagram is { } id) DiagramEditRequested?.Invoke(id); };
         byte[]? contextImage = null;
         copyImage.Click += (_, _) =>
         {
             if (contextImage is { } data) ImageCopyRequested?.Invoke(data);
         };
-        imageMenu.Closed += (_, _) => contextImage = null;
+        imageMenu.Closed += (_, _) => { contextImage = null; contextDiagram = null; };
         ContextRequested += (_, e) =>
         {
             if (IsPresentation) { e.Handled = true; return; }
-            if (!e.TryGetPosition(this, out var position)) return;
+            if (!e.TryGetPosition(this, out var position)) position=CaretBounds.Center;
             var point = new Point(position.X - ContentOrigin.X, position.Y - ContentOrigin.Y);
-            var image = EnsureLayout(Bounds.Width).ImageAt(point);
+            var layout=EnsureLayout(Bounds.Width);
+            contextOffset=layout.HitTest(point);
+            var image = layout.ImageAt(point);
             contextImage = image?.D2Code is { } code ? _diagrams.GetValueOrDefault(code)?.Png
                 : image?.ImageUrl is { } url ? ImageResolver?.Invoke(url) : null;
-            if (contextImage is null) return;
+            contextDiagram = DiagramRenderer.IdFromUrl(image?.ImageUrl);
+            editDiagram.IsVisible = contextDiagram is not null;
+            chooseDiagram.IsVisible = contextDiagram is null;
+            diagramSeparator.IsVisible = copyImage.IsVisible = image is not null;
+            copyImage.IsEnabled = contextImage is not null;
             imageMenu.Open(this);
             e.Handled = true;
         };
@@ -103,7 +134,7 @@ public sealed class RichSurface : Control
     // Release the previous page even when the preview is hidden in Insert mode.
     public void ClearPage()
     {
-        ResetImageSizes();
+        ResetObjectSizes();
         ResetLayout();
         _source = null;
         _units = [];
@@ -118,11 +149,18 @@ public sealed class RichSurface : Control
         InvalidateVisual();
     }
 
+    public void InvalidateImages()
+    {
+        ResetLayout();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
     public void SetSource(string source)
     {
         if (_source != source)
         {
-            ResetImageSizes();
+            ResetObjectSizes();
             _source = source;
             _units = Projection.Build(source);
             _navigation = new DisplayNavigation(source, _units);
@@ -165,26 +203,31 @@ public sealed class RichSurface : Control
             _layout = new RichTextLayout(_units, textWidth, ImageResolver,
                 // Larger runs retain automatic height so headings and checkboxes fit.
                 lineHeight: _units.All(unit => unit.Size <= Typography.Body) ? BodyLineHeight : double.NaN,
-                d2Resolver: code => _diagrams.GetValueOrDefault(code), imageWidths: _imageWidths);
+                d2Resolver: code => _diagrams.GetValueOrDefault(code), imageWidths: _imageWidths, tableWidths: _tableWidths);
         }
         return _layout;
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 900;
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width / PresentationScale : 900;
         var layout = EnsureLayout(width);
-        return new Size(width, layout.Height + ContentOrigin.Y + ContentPadding.Bottom);
+        return new Size(width * PresentationScale,
+            (layout.Height + ContentOrigin.Y + ContentPadding.Bottom) * PresentationScale);
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var layout = EnsureLayout(Bounds.Width);
-        var viewport = (_viewport ?? new Rect(Bounds.Size))
-            .Translate(new Vector(-ContentOrigin.X, -ContentOrigin.Y));
+        var scale = PresentationScale;
+        var layout = EnsureLayout(Bounds.Width / scale);
+        var origin = ContentOrigin;
+        // The scroll viewport is scaled, while line and table positions are in layout coordinates.
+        var visible = _viewport ?? new Rect(Bounds.Size);
+        var viewport = new Rect(visible.X / scale - origin.X, visible.Y / scale - origin.Y,
+            visible.Width / scale, visible.Height / scale);
         context.FillRectangle(BackgroundBrush, new Rect(Bounds.Size));
-        using (context.PushTransform(Matrix.CreateTranslation(ContentOrigin.X, ContentOrigin.Y)))
+        using (context.PushTransform(Matrix.CreateTranslation(origin.X, origin.Y) * Matrix.CreateScale(scale, scale)))
         {
             layout.DrawBackground(context, viewport);
             foreach (var range in IsPresentation ? Array.Empty<(int Start, int End)>() : SearchRanges)
@@ -194,9 +237,9 @@ public sealed class RichSurface : Control
                 foreach (var rect in layout.SelectionBounds(range.Item1, range.Item2))
                     context.FillRectangle(SelectionBrush, rect);
             layout.Draw(context, viewport);
-            foreach (var image in layout.ResizableImages())
-                if (image.Bounds.Intersects(viewport))
-                    context.DrawRectangle(WorkspaceColors.Editor, new Pen(WorkspaceColors.Accent), ImageResizeHandle(image.Bounds));
+            foreach (var target in layout.ResizableObjects())
+                if (target.Bounds.Intersects(viewport))
+                    context.DrawRectangle(WorkspaceColors.Editor, new Pen(WorkspaceColors.Accent), ResizeHandle(target.Bounds));
             if (!IsPresentation)
                 context.FillRectangle(WorkspaceColors.Accent, layout.CaretBounds(Caret));
         }
@@ -289,17 +332,24 @@ public sealed class RichSurface : Control
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed) return;
         Focus();
         var p = e.GetPosition(this);
-        var point = new Point(p.X - ContentOrigin.X, p.Y - ContentOrigin.Y);
-        var layout = EnsureLayout(Bounds.Width);
+        var layout = EnsureLayout(Bounds.Width / PresentationScale);
+        var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
+        if (!IsPresentation && e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+            DiagramRenderer.IdFromUrl(layout.ImageAt(point)?.ImageUrl) is { } diagramId)
+        {
+            e.Handled = true;
+            DiagramEditRequested?.Invoke(diagramId);
+            return;
+        }
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            foreach (var image in layout.ResizableImages())
+            foreach (var target in layout.ResizableObjects())
             {
-                if (!ImageResizeHandle(image.Bounds).Contains(point)) continue;
-                _imageResize = (image.Offset, image.Bounds, p);
+                if (!ResizeHandle(target.Bounds).Contains(point)) continue;
+                _resize = (target, p);
                 _resizePointer = e.Pointer;
                 e.Pointer.Capture(this);
-                Cursor = ImageResizeCursor;
+                Cursor = ResizeCursor;
                 e.Handled = true;
                 return;
             }
@@ -309,28 +359,31 @@ public sealed class RichSurface : Control
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && interactive?.TaskOffset is int offset)
             TaskToggled?.Invoke(offset);
         else if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && interactive?.LinkUrl is string url &&
-            Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" or "mailto")
-            _ = TopLevel.GetTopLevel(this)?.Launcher.LaunchUriAsync(uri);
+            MarkdownLinkLauncher.TryResolve(url, out var uri) && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            _ = MarkdownLinkLauncher.OpenAsync(topLevel, uri);
+        }
         else PositionPicked?.Invoke(layout.HitTest(point));
         e.Handled = true;
     }
 
-    private static Rect ImageResizeHandle(Rect bounds)
+    private static Rect ResizeHandle(Rect bounds)
         => new(bounds.Right - Math.Min(10, bounds.Width), bounds.Bottom - Math.Min(10, bounds.Height),
             Math.Min(10, bounds.Width), Math.Min(10, bounds.Height));
 
-    public void ResetImageSizes()
+    public void ResetObjectSizes()
     {
-        EndImageResize();
+        EndResize();
         _imageWidths.Clear();
+        _tableWidths.Clear();
         ResetLayout();
         InvalidateMeasure();
         InvalidateVisual();
     }
 
-    private void EndImageResize()
+    private void EndResize()
     {
-        _imageResize = null;
+        _resize = null;
         var pointer = _resizePointer;
         _resizePointer = null;
         pointer?.Capture(null);
@@ -340,43 +393,53 @@ public sealed class RichSurface : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_imageResize is { } drag)
+        if (_resize is { } drag)
         {
+            var target = drag.Target;
             var delta = e.GetPosition(this) - drag.PointerStart;
-            var ratio = drag.Bounds.Height / drag.Bounds.Width;
-            // Project both pointer axes onto the image diagonal to keep its aspect ratio.
-            var width = drag.Bounds.Width + (delta.X + ratio * delta.Y) / (1 + ratio * ratio);
-            var maximum = Math.Max(1, Bounds.Width - ContentPadding.Left - ContentPadding.Right - drag.Bounds.Left);
-            _imageWidths[drag.Offset] = Math.Clamp(width, Math.Min(32, maximum), maximum);
+            var widthDelta = delta.X;
+            if (!target.IsTable)
+            {
+                // Project the drag onto the image diagonal to preserve its aspect ratio.
+                var ratio = target.Bounds.Height / target.Bounds.Width;
+                widthDelta = (delta.X + ratio * delta.Y) / (1 + ratio * ratio);
+            }
+            var width = target.Bounds.Width + widthDelta / PresentationScale;
+            var maximum = Math.Max(1, Bounds.Width / PresentationScale - ContentPadding.Left - ContentPadding.Right - target.Bounds.Left);
+            var widths = target.IsTable ? _tableWidths : _imageWidths;
+            width = Math.Clamp(width, Math.Min(target.MinimumWidth, maximum), maximum);
+            e.Handled = true;
+            if (widths.TryGetValue(target.Offset, out var previousWidth) && previousWidth == width) return;
+            widths[target.Offset] = width;
             ResetLayout();
             InvalidateMeasure();
             InvalidateVisual();
-            e.Handled = true;
             return;
         }
         var p = e.GetPosition(this);
-        var point = new Point(p.X - ContentOrigin.X, p.Y - ContentOrigin.Y);
-        Cursor = EnsureLayout(Bounds.Width).ResizableImages().Any(image => ImageResizeHandle(image.Bounds).Contains(point))
-            ? ImageResizeCursor : null;
+        var layout = EnsureLayout(Bounds.Width / PresentationScale);
+        var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
+        Cursor = layout.ResizableObjects().Any(target => ResizeHandle(target.Bounds).Contains(point))
+            ? ResizeCursor : null;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_imageResize is null) return;
-        EndImageResize();
+        if (_resize is null) return;
+        EndResize();
         e.Handled = true;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        EndImageResize();
+        EndResize();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        ResetImageSizes();
+        ResetObjectSizes();
         base.OnDetachedFromVisualTree(e);
     }
 }

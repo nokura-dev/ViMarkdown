@@ -31,12 +31,10 @@ public sealed partial class MainWindow
     private void NavigateToSearchHit(WorkspaceSearchHit hit, bool keepResultsFocus)
     {
         if (!SaveAllEditors()) return;
-        var items = _store.Items();
-        var page = items.FirstOrDefault(p => !p.IsNote && p.Id == hit.PageId);
-        if (page is null) { _saveStatus.Text = "検索結果のページは削除されています。再検索してください。"; return; }
-        var current = WorkspaceSearch.Find(items, WorkspaceSearchScope.CurrentPage, page.NoteId, page.Id, hit.Keyword);
-        var match = current.OrderBy(h => Math.Abs((long)h.LineNumber - hit.LineNumber)).FirstOrDefault();
-        if (match is null) { _saveStatus.Text = "一致箇所が変更されています。再検索してください。"; return; }
+        if (_store.FindItem(hit.PageId) is not { IsNote: false } page)
+        { _saveStatus.Text = "検索結果のページは削除されています。再検索してください。"; return; }
+        if (WorkspaceSearch.NearestMatch(page.Body, hit.Keyword, hit.LineNumber) is not { } offset)
+        { _saveStatus.Text = "一致箇所が変更されています。再検索してください。"; return; }
         _timelinePeriod = 0; _updateTimelineSelection?.Invoke();
         _noteId = page.NoteId;
         if (_activePageId != page.Id) OpenPage(page.Id);
@@ -44,10 +42,10 @@ public sealed partial class MainWindow
         if (_detachedEditors.TryGetValue(page.Id, out var window))
         {
             BringEditorToFront(window);
-            window.JumpToSearchOffset(match.Offset, hit.Keyword, keepResultsFocus: false);
+            window.JumpToSearchOffset(offset, hit.Keyword, keepResultsFocus: false);
             return;
         }
-        JumpToSearchOffset(match.Offset, hit.Keyword, keepResultsFocus);
+        JumpToSearchOffset(offset, hit.Keyword, keepResultsFocus);
     }
 
     private void JumpToSearchOffset(int offset, string keyword, bool keepResultsFocus)

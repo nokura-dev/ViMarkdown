@@ -17,6 +17,13 @@ internal static class AffectedChecksChecks
             ["tests/ViMarkdown.Checks/PageInkAlignmentChecks.cs"] = "ink-1",
             ["docs/markdown-features-sample.md"] = "sample-1"
         };
+        foreach (var path in new[] { "src/ViMarkdown/DiagramDocument.cs", "src/ViMarkdown/WorkspaceDiagramRecovery.cs",
+            "src/ViMarkdown/DiagramRenderer.cs", "src/ViMarkdown/WorkspaceDiagramDrafts.cs", "src/ViMarkdown/WorkspaceDiagrams.cs", "src/ViMarkdown/DiagramEditorWindow.cs",
+            "tests/ViMarkdown.Checks/DiagramTestSession.cs", "tests/ViMarkdown.Checks/DiagramModelChecks.cs" }) files[path] = "diagram-1";
+        var editorParts = new[] { "DiagramEditorLayout", "DiagramEditorPalette", "DiagramEditorPersistence", "DiagramDialogs", "DiagramPicker" };
+        var splitParts = new[] { "DiagramCanvasPointer", "DiagramConnectorDrawing", "DiagramCanvas", "DiagramColors",
+            "ClipboardImageData", "OfficeExport", "XlsxExport", "MarkdownExportRewriter", "MarkdownLinkLauncher" };
+        foreach (var part in editorParts.Concat(splitParts)) files[$"src/ViMarkdown/{part}.cs"] = "diagram-1";
         var original = new CheckSnapshot("environment-1", files);
         var full = AffectedChecks.Select(suites, CheckOptions.Parse(["--all"]), original, null);
         var history = AffectedChecks.RecordSuccess(suites, full, original, null);
@@ -30,12 +37,63 @@ internal static class AffectedChecksChecks
         check(AffectedChecks.Select(suites, affected, original, new CheckHistory { Version = 99 }).Reasons.Count == suites.Count,
             "未知の記録形式は全件実行");
         Exact(Select(original));
-        Exact(Select(Changed("src/ViMarkdown/DocxExport.cs")), nameof(DocxChecks));
-        Exact(Select(Changed("src/ViMarkdown/MarkdownExport.cs")), nameof(ExportChecks), nameof(DocxChecks), nameof(D2Checks));
+        var docxSuites = new[] { nameof(DocxChecks), nameof(DiagramExportChecks), nameof(DiagramFileRoundTripChecks) };
+        Exact(Select(Changed("src/ViMarkdown/DocxExport.cs")), docxSuites);
+        Exact(Select(Changed("src/ViMarkdown/MarkdownExport.cs")), nameof(ExportChecks), nameof(DocxChecks), nameof(D2Checks),nameof(DiagramExportChecks),nameof(DiagramFileRoundTripChecks));
         Exact(Select(Changed("src/ViMarkdown/WorkspaceSearch.cs")), nameof(WorkspaceSearchChecks));
         Exact(Select(Changed("tests/ViMarkdown.Checks/DocxChecks.cs")), nameof(DocxChecks));
         Exact(Select(Changed("tests/ViMarkdown.Checks/PageInkAlignmentChecks.cs")), nameof(PageInkAlignmentChecks), nameof(ModeAlignmentChecks));
         Exact(Select(Changed("docs/markdown-features-sample.md")), nameof(ProjectionChecks), nameof(VimCommandChecks));
+        Exact(Select(Changed("src/ViMarkdown/WorkspaceDiagramRecovery.cs")), nameof(DiagramLifecycleChecks), nameof(DiagramDraftRecoveryChecks));
+        Exact(Select(Changed("src/ViMarkdown/WorkspaceDiagramDrafts.cs")), nameof(DiagramStorageChecks), nameof(DiagramCanvasChecks), nameof(DiagramImportChecks), nameof(DiagramLifecycleChecks),
+            nameof(DiagramOpenSaveChecks), nameof(DiagramMarkdownIntegrationChecks), nameof(DiagramDraftRecoveryChecks));
+        check(Select(Changed("src/ViMarkdown/WorkspaceDiagrams.cs")).Includes(nameof(TrashChecks)), "図面の保存処理を変更したらごみ箱の復元も確認する");
+        var newEditing=new[]{nameof(DiagramEditingChecks),nameof(DiagramConnectorChecks),nameof(DiagramShapeToolbarChecks),nameof(DiagramClipboardChecks),nameof(DiagramConnectorInteractionChecks),nameof(DiagramStructureChecks),nameof(DiagramAssetChecks),nameof(DiagramStructurePersistenceChecks),nameof(DiagramExportChecks),nameof(DiagramFileRoundTripChecks)};
+        Exact(Select(Changed("src/ViMarkdown/DiagramRenderer.cs")), new[]{nameof(DiagramRenderingChecks),nameof(DiagramCanvasChecks),nameof(DiagramImportChecks),nameof(DiagramLifecycleChecks),nameof(DiagramOpenSaveChecks),nameof(DiagramMarkdownIntegrationChecks),nameof(DiagramDraftRecoveryChecks)}.Concat(newEditing).ToArray());
+        var editorSuites = new[] { nameof(DiagramCanvasChecks), nameof(DiagramImportChecks), nameof(DiagramLifecycleChecks),
+            nameof(DiagramOpenSaveChecks), nameof(DiagramMarkdownIntegrationChecks), nameof(DiagramDraftRecoveryChecks) }.Concat(newEditing).ToArray();
+        Exact(Select(Changed("src/ViMarkdown/DiagramEditorWindow.cs")), editorSuites);
+        foreach (var part in editorParts)
+            Exact(Select(Changed($"src/ViMarkdown/{part}.cs")),
+                part == "DiagramPicker" ? [.. editorSuites, nameof(WorkspaceMenuChecks)] : editorSuites);
+        Exact(Select(Changed("src/ViMarkdown/DiagramDocument.cs")), DiagramCheckGroups.All);
+        Exact(Select(Changed("src/ViMarkdown/DiagramColors.cs")), DiagramCheckGroups.All);
+        Exact(Select(Changed("src/ViMarkdown/ClipboardImageData.cs")), nameof(MediaChecks), nameof(DiagramClipboardChecks));
+        Exact(Select(Changed("src/ViMarkdown/OfficeExport.cs")), nameof(DocxChecks), nameof(DiagramExportChecks));
+        Exact(Select(Changed("src/ViMarkdown/XlsxExport.cs")), nameof(DiagramExportChecks));
+        Exact(Select(Changed("src/ViMarkdown/MarkdownLinkLauncher.cs")), nameof(MarkdownSyntaxChecks));
+        foreach (var (part, owner) in new[]
+        {
+            ("DiagramCanvasPointer", "DiagramCanvas"), ("DiagramConnectorDrawing", "DiagramRenderer"),
+            ("MarkdownExportRewriter", "MarkdownExport")
+        })
+            Exact(Select(Changed($"src/ViMarkdown/{part}.cs")),
+                Select(Changed($"src/ViMarkdown/{owner}.cs")).Reasons.Keys.ToArray());
+        Exact(Select(Changed("tests/ViMarkdown.Checks/DiagramTestSession.cs")), DiagramCheckGroups.All);
+        Exact(Select(Changed("tests/ViMarkdown.Checks/DiagramModelChecks.cs")), nameof(DiagramModelChecks));
+        foreach (var step in new[] { "1", "2", "3", "4", "5", "6", "7", "8" })
+        {
+            var group = CheckOptions.Parse(["--diagram-step", step]);
+            Exact(AffectedChecks.Select(suites, group, original, history), DiagramCheckGroups.Step(step));
+            var legacyName = "diagramstep" + step + "checks";
+            var explicitFlow = CheckOptions.Parse(["--suite", legacyName]);
+            check(group.Suites.Contains(explicitFlow.Suites.Single()) && !explicitFlow.Suites.Contains(legacyName),
+                "旧スイート名を現在の操作フローへ解決: " + step);
+        }
+        foreach (var category in new[] { "diagram-model", "diagram-storage", "diagram-canvas", "diagram-rendering", "diagram-import", "diagram-recovery", "diagram-editing", "diagram-connectors", "diagram-structures", "diagram-assets", "diagram-export", "diagram-clipboard" })
+            Exact(AffectedChecks.Select(suites, CheckOptions.Parse(["--category", category]), original, history), DiagramCheckGroups.Category(category));
+        var overlap = CheckOptions.Parse(["--diagram-step", "3", "--category", "diagram-storage"]);
+        check(overlap.Suites.Count == DiagramCheckGroups.Step("3").Union(DiagramCheckGroups.Category("diagram-storage")).Count(),
+            "ステップ・カテゴリの重複を一度だけ実行");
+        check(AffectedChecks.Select(suites, CheckOptions.Parse(["--all", "--diagram-step", "99", "--category", "unknown"]), original, history).Reasons.Count == suites.Count,
+            "全件実行はステップ・カテゴリ指定より優先");
+        foreach (var bad in new[] { new[] { "--diagram-step", "9" }, ["--category", "typo"], ["--diagram-step"],
+            ["--category"], ["--affected", "--diagram-step", "1"], ["--affected", "--category", "diagram-storage"] })
+        {
+            var rejected = false;
+            try { CheckOptions.Parse(bad); } catch (ArgumentException) { rejected = true; }
+            check(rejected, "不明・曖昧なグループ指定を拒否: " + string.Join(" ", bad));
+        }
         foreach (var path in new[] { "src/ViMarkdown/MainWindow.cs", "src/ViMarkdown/ViMarkdown.csproj",
             "src/ViMarkdown/Unmapped.cs", "tests/ViMarkdown.Checks/EditorSession.cs" })
             check(Select(Changed(path)).Reasons.Count == suites.Count, "共通・未登録入力の変更は全件: " + path);
@@ -65,7 +123,7 @@ internal static class AffectedChecksChecks
         var docxPlan = Select(docxChanged);
         var updated = AffectedChecks.RecordSuccess(suites, docxPlan, docxChanged, history);
         Exact(Select(docxChanged, updated));
-        Exact(Select(docxChanged), nameof(DocxChecks)); // A failed run never records the planned changes.
+        Exact(Select(docxChanged), docxSuites); // A failed run never records the planned changes.
         check(history.Suites[nameof(DocxChecks)].Files["src/ViMarkdown/DocxExport.cs"] == "docx-1",
             "成功記録の更新で元の記録を変更しない");
         var bothChanged = new CheckSnapshot(original.Context, new(docxChanged.Files, StringComparer.Ordinal)

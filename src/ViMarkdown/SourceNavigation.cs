@@ -5,8 +5,25 @@ namespace ViMarkdown;
 // Raw Markdown positions for operators and text objects. Display motions stay in the window.
 internal sealed class SourceNavigation(TextDocument document)
 {
-    public int Next(int p) => TextBoundaries.Next(document.Text, p);
-    public int Previous(int p) => TextBoundaries.Previous(document.Text, p);
+    private ITextSourceVersion? _boundaryVersion;
+    private GraphemeBoundaries? _boundaries;
+
+    private GraphemeBoundaries Boundaries
+    {
+        get
+        {
+            var version = document.Version;
+            if (_boundaries is null || !ReferenceEquals(version, _boundaryVersion))
+            {
+                _boundaries = new GraphemeBoundaries(document.Text);
+                _boundaryVersion = version;
+            }
+            return _boundaries;
+        }
+    }
+
+    public int Next(int p) => Boundaries.Next(p);
+    public int Previous(int p) => Boundaries.Previous(p);
     public DocumentLine LineAt(int p) => document.GetLineByOffset(Math.Clamp(p, 0, document.TextLength));
     public int FirstNonWhitespace(int p)
     {
@@ -14,7 +31,11 @@ internal sealed class SourceNavigation(TextDocument document)
         while (n < line.EndOffset && char.IsWhiteSpace(document.GetCharAt(n))) n = Next(n);
         return n;
     }
-    public int LastCharacter(int p) => LineAt(p).Length == 0 ? LineAt(p).Offset : Previous(LineAt(p).EndOffset);
+    public int LastCharacter(int p)
+    {
+        var line = LineAt(p);
+        return line.Length == 0 ? line.Offset : Previous(line.EndOffset);
+    }
     public int GraphemeColumn(int p)
     {
         var col = 0;

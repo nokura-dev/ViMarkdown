@@ -8,8 +8,8 @@ namespace ViMarkdown;
 public sealed partial class MainWindow
 {
     private const double DefaultNotesWidth = 160, DefaultPagesWidth = 320;
-    // Include the action buttons, spacing, margins and page sort selector.
-    private const double MinimumNotesWidth = 144, MinimumPagesWidth = 320, MinimumEditorWidth = 510;
+    // Include action buttons, spacing, margins, page sort and the diagram toolbar action.
+    private const double MinimumNotesWidth = 144, MinimumPagesWidth = 320, MinimumEditorWidth = 542;
     private const double CollapsedPaneWidth = 32;
     private const double MinimumWorkspaceWidth = 64 + 8 + MinimumNotesWidth + MinimumPagesWidth + MinimumEditorWidth;
     // Timeline header including its bottom border, eight periods, and trash.

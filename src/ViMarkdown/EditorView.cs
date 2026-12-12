@@ -117,6 +117,9 @@ public sealed partial class MainWindow
             button.Click += (_, _) => { if (mode == EditorMode.Visual) _visualKind = 0; SwitchMode(mode); };
             toolbar.Children.Add(button);
         }
+        var diagram = ToolbarButtons.Create("diagram", "ダイアグラム編集", "ダイアグラムを作成・編集");
+        diagram.Click += (_, _) => OpenDiagramFromToolbar(diagram);
+        toolbar.Children.Add(diagram);
         var undo = ToolbarButtons.Create("undo", "元に戻す", "元に戻す (u)", "Undo");
         undo.Click += (_, _) => ApplyHistory(redo: false);
         toolbar.Children.Add(undo);

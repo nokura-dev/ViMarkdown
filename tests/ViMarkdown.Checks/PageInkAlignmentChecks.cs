@@ -108,14 +108,14 @@ internal static class PageInkAlignmentChecks
     }
 
     // Rasterize the actual shaped line at the same subpixel phase as the window.
-    // Read visible text pixels, excluding pale syntax backgrounds and the caret.
+    // Draw only the shaped text on transparency so light and dark palettes
+    // use the same glyph coverage threshold.
     internal static Point InkBounds(TextLine line, Point origin, double scale = 1)
     {
         var size = new PixelSize((int)(600 * scale), (int)(100 * scale));
         using var target = new RenderTargetBitmap(size, new Vector(96 * scale, 96 * scale));
         using (var context = target.CreateDrawingContext())
         {
-            context.FillRectangle(Brushes.White, new Rect(0, 0, 600, 100));
             line.Draw(context, new Point(20 + origin.X - Math.Floor(origin.X * scale) / scale,
                 20 + origin.Y - Math.Floor(origin.Y * scale) / scale));
         }
@@ -136,7 +136,7 @@ internal static class PageInkAlignmentChecks
             for (var x = 0; x < size.Width; x++)
             {
                 var at = y * stride + x * 4;
-                if (Math.Min(bytes[at], Math.Min(bytes[at + 1], bytes[at + 2])) < 180)
+                if (bytes[at + 3] >= 85)
                 {
                     minX = Math.Min(minX, x); minY = Math.Min(minY, y);
                 }

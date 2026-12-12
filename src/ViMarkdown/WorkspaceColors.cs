@@ -19,8 +19,8 @@ internal static class WorkspaceColors
     public static readonly IBrush Pressed = Brush("#D6D6D6");
     public static readonly IBrush Selection = Brush("#ADD6FF");
     public static readonly IBrush SearchMatch = Brush("#FFE89A");
-    public static readonly IBrush Code = Brush("#A43B00");
-    public static readonly IBrush CodeBackground = Brush("#F2F2F2");
+    public static readonly IBrush Code = Brush("#E9EFF5");
+    public static readonly IBrush CodeBackground = Brush("#282F39");
     public static readonly IBrush Diagnostic = Brush("#A1260D");
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 }

@@ -77,7 +77,7 @@ public sealed partial class MainWindow
         void UpdateDragHover(object? sender, DragEventArgs e)
         {
             e.DragEffects = Target(e) is { } target &&
-                _store.Items().Any(p => _draggedPageIds!.Contains(p.Id) && !p.IsNote && p.NoteId != target.Id)
+                _store.ItemSummaries().Any(p => _draggedPageIds!.Contains(p.Id) && !p.IsNote && p.NoteId != target.Id)
                 ? DragDropEffects.Move : DragDropEffects.None;
             SetHoveredNote(e.DragEffects == DragDropEffects.Move
                 ? (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()
@@ -105,7 +105,8 @@ public sealed partial class MainWindow
 
     private bool MovePagesToNote(long[] ids, long? noteId)
     {
-        var pages = _store.Items().Where(p => ids.Contains(p.Id) && !p.IsNote && p.NoteId != noteId).ToList();
+        var pageIds = ids.ToHashSet();
+        var pages = _store.ItemSummaries().Where(p => pageIds.Contains(p.Id) && !p.IsNote && p.NoteId != noteId).ToList();
         if (pages.Count == 0 || !SaveCurrent()) return false;
         _store.MovePages(pages.Select(p => p.Id), noteId);
         if (pages.Any(p => p.Id == _activePageId)) _noteId = noteId;

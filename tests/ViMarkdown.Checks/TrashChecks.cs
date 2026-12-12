@@ -23,6 +23,7 @@ internal static class TrashChecks
         try
         {
             long page, note;
+            var diagramId = Guid.NewGuid().ToString("N");
             DateTimeOffset updated, deleted;
             using (var store = new WorkspaceStore(path))
             {
@@ -56,6 +57,7 @@ internal static class TrashChecks
                 check(store.TrashItems().Count == 0, "30日経過ちょうどで完全削除する");
                 page = store.Create("期限切れ", false, null);
                 store.Delete(page);
+                store.SaveDiagram(diagramId, "復元する図面", new DiagramDocument(), create: true);
                 store.SetSetting("initialized", "1");
             }
             using (var connection = new SqliteConnection("Data Source=" + path))
@@ -64,6 +66,10 @@ internal static class TrashChecks
                 using var command = connection.CreateCommand();
                 command.CommandText = "UPDATE items SET deleted_at=$date";
                 command.Parameters.AddWithValue("$date", DateTimeOffset.UtcNow.AddDays(-31).Ticks);
+                command.ExecuteNonQuery();
+                command.CommandText = "UPDATE diagrams SET deleted_at=$date WHERE id=$id";
+                command.Parameters["$date"].Value = DateTimeOffset.UtcNow.Ticks;
+                command.Parameters.AddWithValue("$id", diagramId);
                 command.ExecuteNonQuery();
             }
             using (var store = new WorkspaceStore(path))
@@ -84,12 +90,21 @@ internal static class TrashChecks
                     "タイムラインの最下部にごみ箱アイコンを表示する");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
                 var dialog = window.OwnedWindows.Single();
-                check(dialog.GetVisualDescendants().OfType<TextBox>().Single().Text == "本文プレビュー", "ごみ箱で本文を確認できる");
-                dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "復元")
-                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var preview = dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.IsReadOnly && t.AcceptsReturn);
+                var restore = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "復元");
+                check(preview.Text == "本文プレビュー", "ごみ箱で本文を確認できる");
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 using var store = new WorkspaceStore(path);
                 check(store.TrashItems().Count == 0 && store.Items().Single().Id == page, "ごみ箱の復元ボタンでページを復元する");
+                dialog.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                check(preview.Text == $"復元する図面\n図面ID  {diagramId}" && store.GetDiagram(diagramId) is null,
+                    "図面のごみ箱で図面名と元のIDを確認できる");
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                check(preview.Text == "" && store.GetDiagram(diagramId)?.Name == "復元する図面",
+                    "ごみ箱の復元ボタンで図面を元のIDに復元する");
                 dialog.Close();
             }
             finally { window.Close(); }

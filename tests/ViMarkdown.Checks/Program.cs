@@ -57,6 +57,25 @@ static void RunChecks(string[] args)
     Run(nameof(ScrollChecks), () => ScrollChecks.Run(Check));
     Run(nameof(D2PolicyChecks), () => D2PolicyChecks.Run(Check));
     Run(nameof(D2Checks), () => D2Checks.Run(Check, options.D2));
+    Run(nameof(DiagramModelChecks), () => DiagramModelChecks.Run(Check));
+    Run(nameof(DiagramStorageChecks), () => DiagramStorageChecks.Run(Check));
+    Run(nameof(DiagramCanvasChecks), () => DiagramCanvasChecks.Run(Check));
+    Run(nameof(DiagramRenderingChecks), () => DiagramRenderingChecks.Run(Check));
+    Run(nameof(DiagramImportChecks), () => DiagramImportChecks.Run(Check));
+    Run(nameof(DiagramLifecycleChecks), () => DiagramLifecycleChecks.Run(Check));
+    Run(nameof(DiagramOpenSaveChecks), () => DiagramOpenSaveChecks.Run(Check));
+    Run(nameof(DiagramMarkdownIntegrationChecks), () => DiagramMarkdownIntegrationChecks.Run(Check));
+    Run(nameof(DiagramDraftRecoveryChecks), () => DiagramDraftRecoveryChecks.Run(Check));
+    Run(nameof(DiagramEditingChecks), () => DiagramEditingChecks.Run(Check));
+    Run(nameof(DiagramConnectorChecks), () => DiagramConnectorChecks.Run(Check));
+    Run(nameof(DiagramShapeToolbarChecks), () => DiagramShapeToolbarChecks.Run(Check));
+    Run(nameof(DiagramClipboardChecks), () => DiagramClipboardChecks.Run(Check));
+    Run(nameof(DiagramConnectorInteractionChecks), () => DiagramConnectorInteractionChecks.Run(Check));
+    Run(nameof(DiagramStructureChecks), () => DiagramStructureChecks.Run(Check));
+    Run(nameof(DiagramAssetChecks), () => DiagramAssetChecks.Run(Check));
+    Run(nameof(DiagramStructurePersistenceChecks), () => DiagramStructurePersistenceChecks.Run(Check));
+    Run(nameof(DiagramExportChecks), () => DiagramExportChecks.Run(Check));
+    Run(nameof(DiagramFileRoundTripChecks), () => DiagramFileRoundTripChecks.Run(Check));
     Run(nameof(AffectedChecksChecks), () => AffectedChecksChecks.Run(Check, suites.Select(s => s.Name).ToArray()));
 
     var names = suites.Select(s => s.Name).ToArray();

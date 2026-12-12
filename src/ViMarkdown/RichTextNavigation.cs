@@ -6,6 +6,8 @@ namespace ViMarkdown;
 
 public sealed partial class RichTextLayout
 {
+    private readonly List<MappedUnit> _interactiveUnits = [];
+
     private bool ContainsSource(int offset)
         => _mapping.Any(m => offset >= m.Unit.Start && (offset < m.Unit.End || offset == m.Unit.Start))
             || _mapping.LastOrDefault()?.Unit.End == offset;
@@ -39,25 +41,44 @@ public sealed partial class RichTextLayout
 
     public int ToDisplayOffset(int sourceOffset)
     {
-        foreach (var item in _mapping)
-            if (sourceOffset <= item.Unit.Start || sourceOffset < item.Unit.End)
-                return item.Start;
-        return Text.Length;
+        var index = FindSourceMapping(sourceOffset);
+        return index < _mapping.Count ? _mapping[index].Start : Text.Length;
+    }
+
+    private int FindSourceMapping(int sourceOffset)
+    {
+        int low = 0, high = _mapping.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (_mapping[middle].SourceLimit < sourceOffset) low = middle + 1;
+            else high = middle;
+        }
+        return low;
+    }
+
+    private int FindDisplayMapping(int offset, bool trailing = false)
+    {
+        int low = 0, high = _mapping.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            var end = _mapping[middle].End;
+            if (end < offset || (end == offset && !trailing)) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 
     private int ToSourceOffset(int displayOffset, bool trailing)
     {
         displayOffset = Math.Clamp(displayOffset, 0, Text.Length);
-        foreach (var item in _mapping)
-        {
-            if (trailing && displayOffset == item.Start + item.Length) return item.Unit.End;
-            if (displayOffset < item.Start + item.Length)
-            {
-                // Atomic objects, tabs and grapheme clusters cannot be split by clicks.
-                return displayOffset - item.Start > item.Length / 2.0 ? item.Unit.End : item.Unit.Start;
-            }
-        }
-        return _mapping.LastOrDefault()?.Unit.End ?? 0;
+        var index = FindDisplayMapping(displayOffset, trailing);
+        if (index == _mapping.Count) return _mapping.LastOrDefault()?.Unit.End ?? 0;
+        var item = _mapping[index];
+        // Atomic objects, tabs and grapheme clusters cannot be split by clicks.
+        return (trailing && displayOffset == item.End) || displayOffset - item.Start > item.Length / 2.0
+            ? item.Unit.End : item.Unit.Start;
     }
 
     public Rect CaretBounds(int sourceOffset)
@@ -68,12 +89,15 @@ public sealed partial class RichTextLayout
                     return cell.CaretBounds(sourceOffset).Translate(CellOrigin(obj, cell, bounds));
         var displayOffset = ToDisplayOffset(sourceOffset);
         var rect = TextBounds(displayOffset);
-        var unit = _mapping.FirstOrDefault(m => displayOffset >= m.Start && displayOffset < m.Start + m.Length)?.Unit;
+        var index = FindDisplayMapping(displayOffset);
+        var unit = index < _mapping.Count && _mapping[index].Start <= displayOffset ? _mapping[index].Unit : null;
         // Newlines inserted by the projection use body styling. At a line end,
         // keep the preceding character's size without inheriting across blank lines.
         if (unit is null || unit.Text is "\n" or "\r\n")
         {
-            var previous = _mapping.LastOrDefault(m => m.Length > 0 && m.Start + m.Length <= displayOffset)?.Unit;
+            var previousIndex = index - 1;
+            while (previousIndex >= 0 && _mapping[previousIndex].Length == 0) previousIndex--;
+            var previous = previousIndex >= 0 ? _mapping[previousIndex].Unit : null;
             if (previous is not null && !previous.Text.Contains('\n') && !previous.Text.Contains('\r') &&
                 previous.Table is null && previous.ImageUrl is null && previous.D2Code is null)
                 unit = previous;
@@ -95,16 +119,21 @@ public sealed partial class RichTextLayout
     {
         var lo = Math.Min(sourceStart, sourceEnd);
         var hi = Math.Max(sourceStart, sourceEnd);
-        var selected = _mapping.Where(m => m.Unit.Start < hi && m.Unit.End > lo).ToArray();
         var cellSelections = new List<Rect>();
         foreach (var obj in _objects.Where(o => o.Unit.Table is not null))
             foreach (var (cell, bounds) in obj.Cells)
                 cellSelections.AddRange(cell.SelectionBounds(sourceStart, sourceEnd).Select(r =>
                     r.Translate(CellOrigin(obj, cell, bounds))));
-        var normal = selected.Where(m => m.Unit.Table is null).ToArray();
-        if (normal.Length > 0)
-            cellSelections.AddRange(TextRangeBounds(normal[0].Start,
-                normal[^1].Start + normal[^1].Length - normal[0].Start));
+        var first = -1;
+        var end = 0;
+        for (var i = FindSourceMapping(lo); i < _mapping.Count; i++)
+        {
+            var item = _mapping[i];
+            if (item.Unit.Table is not null || item.Unit.Start >= hi || item.Unit.End <= lo) continue;
+            if (first < 0) first = item.Start;
+            end = item.End;
+        }
+        if (first >= 0) cellSelections.AddRange(TextRangeBounds(first, end - first));
         return cellSelections;
     }
 
@@ -117,7 +146,7 @@ public sealed partial class RichTextLayout
                 if (bounds.Contains(new Point(point.X, point.Y - top)))
                     return cell.InteractiveAt(point - CellOrigin(obj, cell, bounds));
         }
-        foreach (var item in _mapping.Where(m => m.Unit.LinkUrl is not null || m.Unit.TaskOffset.HasValue))
+        foreach (var item in _interactiveUnits)
             if (TextRangeBounds(item.Start, item.Length).Any(r => r.Contains(point))) return item.Unit;
         return null;
     }
@@ -131,7 +160,8 @@ public sealed partial class RichTextLayout
             foreach (var (cell, bounds) in obj.Cells)
                 if (bounds.Contains(new Point(point.X, point.Y - top)))
                     return cell.HitTestCell(point - CellOrigin(obj, cell, bounds));
-            return point.X < _width / 2 ? obj.Unit.Start : obj.Unit.End;
+            var width = obj.TableSize.Width > 0 ? obj.TableSize.Width : _width;
+            return point.X < width / 2 ? obj.Unit.Start : obj.Unit.End;
         }
         var hit = Layout.HitTestPoint(new Point(point.X, RawY(point.Y)));
         return ToSourceOffset(hit.TextPosition, hit.CharacterHit.TrailingLength > 0);
@@ -167,8 +197,9 @@ public sealed partial class RichTextLayout
         // range. Walk past lines that hit the same source position.
         for (var targetIndex = currentIndex + step; targetIndex >= 0 && targetIndex < lines.Count; targetIndex += step)
         {
-            var top = _lineTops[targetIndex];
-            var target = HitTest(new Point(caret.X, top + lines[targetIndex].Height / 2));
+            var height = _lineHeights[targetIndex];
+            if (height <= 0) continue;
+            var target = HitTest(new Point(caret.X, _lineTops[targetIndex] + height / 2));
             // Enter a table at its first cell, independently of the incoming column.
             var table = _objects.FirstOrDefault(o => o.Unit.Table is not null &&
                 target >= o.Unit.Start && target < o.Unit.End);

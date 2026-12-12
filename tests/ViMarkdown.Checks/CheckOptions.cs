@@ -22,6 +22,8 @@ internal sealed class CheckOptions
     public static CheckOptions Parse(string[] args)
     {
         var result = new CheckOptions();
+        var steps = new List<string>();
+        var categories = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
             string Value()
@@ -36,10 +38,12 @@ internal sealed class CheckOptions
                 case "--affected": result.Affected = true; break;
                 case "--dry-run": result.DryRun = true; break;
                 case "--d2": result.D2 = true; break;
+                case "--diagram-step": steps.Add(Value()); break;
+                case "--category": categories.Add(Value()); break;
                 case "--suite":
                     var names = Value().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     if (names.Length == 0) throw new ArgumentException("--suite にテスト名を指定してください。");
-                    result.Suites.UnionWith(names);
+                    result.Suites.UnionWith(names.Select(DiagramCheckGroups.ResolveSuiteName));
                     break;
                 default:
                     var option = args[i];
@@ -47,6 +51,11 @@ internal sealed class CheckOptions
                     result.Renders.Add(option, Value());
                     break;
             }
+        }
+        if (!result.All)
+        {
+            foreach (var step in steps) result.Suites.UnionWith(DiagramCheckGroups.Step(step));
+            foreach (var category in categories) result.Suites.UnionWith(DiagramCheckGroups.Category(category));
         }
         if (!result.All && result.Affected && result.Suites.Count > 0)
             throw new ArgumentException("--affected と --suite は併用できません。全件実行は --all を指定してください。");
