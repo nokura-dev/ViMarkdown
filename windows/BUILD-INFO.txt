@@ -1,9 +1,12 @@
-Version: 1.2.0
+Version: 1.3.0
 Runtime: win-x64
-Source commit: bb61afd3cb49887e041167d0736006eeaf4e92ef
-Source: https://github.com/nokura-dev/ViMarkdown/tree/bb61afd3cb49887e041167d0736006eeaf4e92ef
-Build date: 2026-11-28 (Asia/Tokyo)
-D2: v0.9.0
-Tests: --all --d2; 35 suites, 2704 checks passed
-Validation: ZIP integrity, shared packaged and embedded README, bundled D2/fonts/licenses; macOS ad-hoc signature verified
-Manual installation and UI operation: not verified for these packages
+Source commit: 6192667e6e1869fab9cf709f9504cefe378be052
+Source: https://github.com/nokura-dev/ViMarkdown/tree/6192667e6e1869fab9cf709f9504cefe378be052
+Build date: 2026-12-12 (Asia/Tokyo)
+Build host: macOS ARM64
+D2: v0.9.0 (official archive SHA-256 verified)
+Build: self-contained .NET 10.0.13 Release
+Tests: skipped for this build and publication
+Validation: ZIP integrity, SHA-256, architecture, version, bundled files, and the embedded README checked
+Cross-build: Windows x64 built on macOS ARM64
+Application launch: not checked for this package
