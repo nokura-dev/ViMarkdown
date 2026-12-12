@@ -1,11 +1,12 @@
-Version: 1.3.0-dev.4
+Version: 1.3.0-dev.6
 Runtime: osx-arm64
-Source commit: c7f0d6fb61989203847c5496bed3d8b01f701c98
-Source: https://github.com/nokura-dev/ViMarkdown/tree/c7f0d6fb61989203847c5496bed3d8b01f701c98
-Build date: 2026-12-08 (Asia/Tokyo)
+Source commit: d346612980c874cda45e221a52e6b44dab38eb36
+Source: https://github.com/nokura-dev/ViMarkdown/tree/d346612980c874cda45e221a52e6b44dab38eb36
+Build date: 2026-12-12 (Asia/Tokyo)
 Build host: macOS ARM64
-D2: v0.9.0
-Build: self-contained .NET 10 Release
+D2: v0.9.0 (official archive SHA-256 verified)
+Build: self-contained .NET 10.0.13 Release
 Tests: skipped for this build and publication
-Validation: ZIP integrity, SHA-256, architecture, and bundled files checked
-Signing: macOS ad-hoc signature verified
+Validation: ZIP integrity, SHA-256, architecture, version, and bundled files checked
+Signing: macOS ad-hoc signature verified after ZIP extraction
+Application launch: not checked for this package
