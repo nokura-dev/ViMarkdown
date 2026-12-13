@@ -18,28 +18,7 @@ public sealed partial class MainWindow
                 _saveStatus.Text = "クリップボードを利用できません";
                 return;
             }
-            // Supply the stored PNG directly on macOS, without the native
-            // bitmap conversion path. This preserves the original pixel bounds.
-            IAsyncDataTransfer transfer;
-            if (OperatingSystem.IsMacOS())
-            {
-                var pngTransfer = new DataTransfer();
-                pngTransfer.Add(DataTransferItem.Create(
-                    DataFormat.CreateBytesPlatformFormat("public.png"), data));
-                transfer = pngTransfer;
-            }
-            else transfer = new ClipboardImageData(data);
-            try
-            {
-                await clipboard.SetDataAsync(transfer);
-                // Ownership passes to the clipboard; it disposes the transfer
-                // when the data is no longer needed, including any bitmap.
-            }
-            catch
-            {
-                transfer.Dispose();
-                throw;
-            }
+            await ClipboardImageData.SetPngAsync(clipboard, data);
             _saveStatus.Text = "画像をクリップボードへコピーしました";
         }
         catch (Exception ex) { _saveStatus.Text = "画像のコピーに失敗しました: " + ex.Message; }

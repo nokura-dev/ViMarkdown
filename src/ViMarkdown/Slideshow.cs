@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     private const int SlideshowMaxZoom = 300;
     private int _slideshowZoom = 100;
     private Action<int>? _setSlideshowZoom;
+    private Action? _fitSlideshow;
     private bool _isSlideshow;
     private Control? _slideshowWorkspace;
     private WindowState _slideshowWindowState;
@@ -64,6 +65,7 @@ public sealed partial class MainWindow
         Content = null;
         slideshow.Children.Remove(_preview);
         _setSlideshowZoom = null;
+        _fitSlideshow = null;
         _slideshowZoom = 100;
         _rich.PresentationScale = 1;
         _editorArea.Children.Insert(0, _preview);
@@ -97,7 +99,8 @@ public sealed partial class MainWindow
             Foreground = WorkspaceColors.Muted,
             Opacity = 0.55
         };
-        _setSlideshowZoom = SetZoom;
+        _setSlideshowZoom = value => SetZoom(value);
+        _fitSlideshow = FitPage;
         zoomOut.Click += (_, _) => SetZoom(_slideshowZoom - SlideshowZoomStep);
         zoomIn.Click += (_, _) => SetZoom(_slideshowZoom + SlideshowZoomStep);
         var controls = new StackPanel
@@ -114,14 +117,37 @@ public sealed partial class MainWindow
         {
             if ((e.KeyModifiers & KeyModifiers.Control) == 0 || e.Delta.Y == 0) return;
             e.Handled = true;
-            SetZoom(_slideshowZoom + (e.Delta.Y > 0 ? SlideshowZoomStep : -SlideshowZoomStep));
+            if (e.Delta.Y > 0 || _slideshowZoom > SlideshowMinZoom)
+                SetZoom(_slideshowZoom + (e.Delta.Y > 0 ? SlideshowZoomStep : -SlideshowZoomStep));
         }, RoutingStrategies.Tunnel);
         return view;
 
-        void SetZoom(int requestedZoom)
+        void FitPage()
+        {
+            UpdateLayout();
+            var viewport = _preview.Viewport;
+            if (viewport.Width <= 0 || viewport.Height <= 0) return;
+
+            var low = 1;
+            var high = 100;
+            while (low < high)
+            {
+                var candidate = (low + high + 1) / 2;
+                if (_rich.MeasurePresentationHeight(viewport.Width, candidate / 100.0) <= viewport.Height)
+                    low = candidate;
+                else
+                    high = candidate - 1;
+            }
+
+            SetZoom(low, fittingPage: true);
+            _preview.Offset = default;
+        }
+
+        void SetZoom(int requestedZoom, bool fittingPage = false)
         {
             var previousZoom = _slideshowZoom;
-            var nextZoom = Math.Clamp(requestedZoom, SlideshowMinZoom, SlideshowMaxZoom);
+            var minimum = fittingPage ? 1 : SlideshowMinZoom;
+            var nextZoom = Math.Clamp(requestedZoom, minimum, SlideshowMaxZoom);
             if (nextZoom == previousZoom) return;
             _slideshowZoom = nextZoom;
             var offset = _preview.Offset * ((double)_slideshowZoom / previousZoom);
@@ -166,10 +192,10 @@ public sealed partial class MainWindow
             return true;
         }
         if (!_isSlideshow) return false;
+        if (EditorWindowLayout.HandleZoomShortcut(e, () => _setSlideshowZoom?.Invoke(100), () => _fitSlideshow?.Invoke()))
+            return true;
         e.Handled = true;
         if (e.Key == Key.Escape) StopSlideshow();
-        else if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0)
-            _setSlideshowZoom?.Invoke(100);
         else if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Up or Key.Down)
         {
             var step = Math.Max(1, _rich.BodyLineHeight) * 3 * (_slideshowZoom / 100.0);

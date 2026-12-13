@@ -81,6 +81,7 @@ public sealed class RichSurface : Control
     public event Action<int>? PositionPicked;
     public event Action<int>? TaskToggled;
     public event Action<byte[]>? ImageCopyRequested;
+    public event Action<string>? ImageEditRequested;
     public event Action<string>? DiagramEditRequested;
     public event Action<int>? DiagramCreateRequested;
     public event Action<int>? DiagramChooseRequested;
@@ -89,6 +90,7 @@ public sealed class RichSurface : Control
         Focusable = true;
         ClipToBounds = true;
         var copyImage = new MenuItem { Header = "クリップボードへコピー", Icon = ToolbarButtons.CreateIcon("copy") };
+        var editImage = new MenuItem { Header = "画像を注釈・編集", Icon = ToolbarButtons.CreateIcon("insert"), IsVisible = false };
         var editDiagram = new MenuItem { Header = "ダイアグラムを編集", Icon = ToolbarButtons.CreateIcon("diagram"), IsVisible = false };
         var chooseDiagram = new MenuItem { Header = "ダイアグラム", Icon = ToolbarButtons.CreateIcon("diagram") };
         var contextOffset=0;
@@ -97,14 +99,19 @@ public sealed class RichSurface : Control
             () => DiagramChooseRequested?.Invoke(contextOffset));
         string? contextDiagram = null;
         var diagramSeparator = new Separator();
-        var imageMenu = new EditorContextMenu { ItemsSource = new Control[] { copyImage, diagramSeparator, editDiagram, chooseDiagram } };
+        var imageMenu = new EditorContextMenu { ItemsSource = new Control[] { copyImage, editImage, diagramSeparator, editDiagram, chooseDiagram } };
         editDiagram.Click += (_, _) => { if (contextDiagram is { } id) DiagramEditRequested?.Invoke(id); };
         byte[]? contextImage = null;
+        string? contextImageUrl = null;
+        editImage.Click += (_, _) =>
+        {
+            if (contextImageUrl is { } url) ImageEditRequested?.Invoke(url);
+        };
         copyImage.Click += (_, _) =>
         {
             if (contextImage is { } data) ImageCopyRequested?.Invoke(data);
         };
-        imageMenu.Closed += (_, _) => { contextImage = null; contextDiagram = null; };
+        imageMenu.Closed += (_, _) => { contextImage = null; contextImageUrl = null; contextDiagram = null; };
         ContextRequested += (_, e) =>
         {
             if (IsPresentation) { e.Handled = true; return; }
@@ -113,12 +120,16 @@ public sealed class RichSurface : Control
             var layout=EnsureLayout(Bounds.Width);
             contextOffset=layout.HitTest(point);
             var image = layout.ImageAt(point);
+            contextImageUrl = EditableImageUrl(image);
             contextImage = image?.D2Code is { } code ? _diagrams.GetValueOrDefault(code)?.Png
                 : image?.ImageUrl is { } url ? ImageResolver?.Invoke(url) : null;
             contextDiagram = DiagramRenderer.IdFromUrl(image?.ImageUrl);
             editDiagram.IsVisible = contextDiagram is not null;
-            chooseDiagram.IsVisible = contextDiagram is null;
-            diagramSeparator.IsVisible = copyImage.IsVisible = image is not null;
+            chooseDiagram.IsVisible = contextDiagram is null && image?.D2Code is null;
+            copyImage.IsVisible = image is not null;
+            diagramSeparator.IsVisible = image is { D2Code: null } && contextImageUrl is null && contextDiagram is null;
+            editImage.IsVisible = contextImageUrl is not null;
+            editImage.IsEnabled = contextImage is not null;
             copyImage.IsEnabled = contextImage is not null;
             imageMenu.Open(this);
             e.Handled = true;
@@ -130,6 +141,9 @@ public sealed class RichSurface : Control
             InvalidateVisual();
         };
     }
+
+    internal static string? EditableImageUrl(DisplayUnit? image) =>
+        image is { D2Code: null } && WorkspaceStore.IsImageAssetUrl(image.ImageUrl) ? image.ImageUrl : null;
 
     // Release the previous page even when the preview is hidden in Insert mode.
     public void ClearPage()
@@ -208,12 +222,17 @@ public sealed class RichSurface : Control
         return _layout;
     }
 
+    internal double MeasurePresentationHeight(double viewportWidth, double scale)
+    {
+        var width = double.IsFinite(viewportWidth) ? viewportWidth / scale : 900;
+        var layout = EnsureLayout(width);
+        return (layout.Height + ContentOrigin.Y + ContentPadding.Bottom) * scale;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        var width = double.IsFinite(availableSize.Width) ? availableSize.Width / PresentationScale : 900;
-        var layout = EnsureLayout(width);
-        return new Size(width * PresentationScale,
-            (layout.Height + ContentOrigin.Y + ContentPadding.Bottom) * PresentationScale);
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 900 * PresentationScale;
+        return new Size(width, MeasurePresentationHeight(availableSize.Width, PresentationScale));
     }
 
     public override void Render(DrawingContext context)
@@ -334,12 +353,21 @@ public sealed class RichSurface : Control
         var p = e.GetPosition(this);
         var layout = EnsureLayout(Bounds.Width / PresentationScale);
         var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
-        if (!IsPresentation && e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
-            DiagramRenderer.IdFromUrl(layout.ImageAt(point)?.ImageUrl) is { } diagramId)
+        if (!IsPresentation && e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
-            e.Handled = true;
-            DiagramEditRequested?.Invoke(diagramId);
-            return;
+            var image = layout.ImageAt(point);
+            if (DiagramRenderer.IdFromUrl(image?.ImageUrl) is { } diagramId)
+            {
+                e.Handled = true;
+                DiagramEditRequested?.Invoke(diagramId);
+                return;
+            }
+            if (EditableImageUrl(image) is { } url)
+            {
+                e.Handled = true;
+                ImageEditRequested?.Invoke(url);
+                return;
+            }
         }
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {

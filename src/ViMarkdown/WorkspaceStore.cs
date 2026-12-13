@@ -40,6 +40,17 @@ public sealed partial class WorkspaceStore : IDisposable
         using var command = CreateCommand("SELECT data FROM images WHERE id=$id", ("$id", url[8..]));
         return command.ExecuteScalar() as byte[];
     }
+
+    internal static bool IsImageAssetUrl(string? url) =>
+        url is { Length: > 8 } && url.StartsWith("asset://", StringComparison.Ordinal);
+
+    internal bool TryOverwriteImage(string url, byte[] original, byte[] replacement)
+    {
+        if (!IsImageAssetUrl(url)) return false;
+        using var command = CreateCommand("UPDATE images SET data=$replacement WHERE id=$id AND data=$original",
+            ("$id", url[8..]), ("$original", original), ("$replacement", replacement));
+        return command.ExecuteNonQuery() == 1;
+    }
     // Callers own and dispose the command. Keep parameter null handling identical
     // for reads, writes, and schema migration queries.
     private SqliteCommand CreateCommand(string sql, params (string Key, object? Value)[] parameters)
@@ -112,10 +123,15 @@ public sealed partial class WorkspaceStore : IDisposable
     public void Save(long id, string body)
     {
         using var transaction = _connection.BeginTransaction();
+        SavePageBody(id, body);
+        transaction.Commit();
+    }
+
+    private void SavePageBody(long id, string body)
+    {
         if (DatabasePath != ":memory:")
             Execute("INSERT OR IGNORE INTO edit_history_pending(page_id,baseline) SELECT id,body FROM items WHERE id=$id AND is_note=0 AND deleted_at IS NULL AND body<>$b", ("$id", id), ("$b", body));
         Execute("UPDATE items SET body=$b,updated_at=$u WHERE id=$id AND is_note=0 AND deleted_at IS NULL AND body<>$b", ("$b", body), ("$id", id), ("$u", DateTimeOffset.UtcNow.Ticks));
-        transaction.Commit();
     }
     public void Rename(long id, string name) { ValidateName(name); Execute("UPDATE items SET name=$n,updated_at=$u WHERE id=$id AND deleted_at IS NULL AND name<>$n", ("$n", name.Trim()), ("$id", id), ("$u", DateTimeOffset.UtcNow.Ticks)); }
     public void Delete(long id)

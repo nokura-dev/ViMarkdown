@@ -22,7 +22,7 @@ internal static class WorkspaceShortcutChecks
         Window Dialog(string title)
         {
             var dialog = window.OwnedWindows.Single();
-            check(dialog.Title == title, "ショートカットで「" + title + "」を開く");
+            check(dialog.Title == title, "「" + title + "」を開く");
             check(dialog.SystemDecorations == SystemDecorations.None && !dialog.ShowInTaskbar,
                 "OS標準のタイトルバーとタスクバー表示を使わない");
             var suffix = title.EndsWith("作成") ? "作成" : title == "削除の確認" ? "削除" : title == "移動先を選択" ? "移動" : "名前変更";
@@ -37,10 +37,10 @@ internal static class WorkspaceShortcutChecks
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
         }
-        void Create(PhysicalKey key, RawInputModifiers modifiers, string title, string name)
+        void CreateNote(string name)
         {
-            session.Key(key, modifiers);
-            var dialog = Dialog(title);
+            session.Click("ノートを作成");
+            var dialog = Dialog("ノートを作成");
             var input = dialog.GetVisualDescendants().OfType<TextBox>().Single();
             check(!dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "作成")).IsEnabled,
                 "空の名前では作成できない");
@@ -63,7 +63,7 @@ internal static class WorkspaceShortcutChecks
             input.Text = name;
             PressButton(dialog, "作成");
         }
-        Create(PhysicalKey.N, RawInputModifiers.Control | RawInputModifiers.Shift, "ノートを作成", "ショートカットのノート");
+        CreateNote("ショートカットのノート");
         session.Key(PhysicalKey.N, RawInputModifiers.Control);
         Dispatcher.UIThread.RunJobs();
         var lines = session.Editor.Text.Split('\n');

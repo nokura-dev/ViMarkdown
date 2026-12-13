@@ -31,7 +31,7 @@ public sealed partial class DiagramEditorWindow
             panel.Children.Add(BuildPaletteGroup(category.Key, list));
         }
         var scroll = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        return Frame(scroll, Brushes.White, new Thickness(0, 0, 1, 0));
+        return EditorWindowLayout.Frame(scroll, Brushes.White, new Thickness(0, 0, 1, 0));
     }
 
     private static IEnumerable<IGrouping<string, DiagramShapeDefinition>> PaletteCategories() =>

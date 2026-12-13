@@ -90,7 +90,9 @@ public sealed partial class RichTextLayout
                 if (data is not null) bitmap = new Bitmap(new MemoryStream(data));
                 if (bitmap is not null)
                 {
-                    imageSize = ImageContent.DisplaySize(bitmap, data!, Math.Max(1, _width - ImageLeftPadding));
+                    var maximumHeight = unit.D2Code is not null || DiagramRenderer.IdFromUrl(unit.ImageUrl) is not null
+                        ? 336.0 : double.PositiveInfinity;
+                    imageSize = ImageContent.DisplaySize(bitmap, data!, Math.Max(1, _width - ImageLeftPadding), maximumHeight);
                     if (_imageWidths?.TryGetValue(unit.Start, out var temporaryWidth) == true)
                     {
                         var width = Math.Clamp(temporaryWidth, 1, Math.Max(1, _width - ImageLeftPadding));

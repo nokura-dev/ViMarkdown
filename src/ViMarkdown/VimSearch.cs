@@ -83,9 +83,7 @@ public sealed partial class MainWindow
     {
         command = command.Trim();
         if (command.Length > 0) HideVimSearchHighlights();
-        if (command is "w" or "write") { SaveCurrent(); return; }
-        if (command is "q" or "quit" or "q!") { Close(); return; }
-        if (command is "wq" or "x") { if (SaveCurrent()) Close(); return; }
+        if (command is "w" or "write" or "wq") { SaveCurrent(); return; }
         if (int.TryParse(command, out var number)) { _caret = _source.FirstNonWhitespace(_pageContent.GetLineByNumber(Math.Clamp(number, 1, _pageContent.LineCount)).Offset); return; }
         var match = Regex.Match(command, @"^(?<range>%|\d+(?:,\d+)?|'<,'>)?s(?<body>.*)$");
         if (!match.Success) { _saveStatus.Text = "未対応のコマンド: " + command; return; }

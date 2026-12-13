@@ -36,19 +36,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                if (!SaveCurrent()) return;
-                var name = DateTime.Now.ToString(PageNaming.TimestampFormat, System.Globalization.CultureInfo.InvariantCulture);
-                var body = name + "\n";
-                var id = _store.Create(name, false, _noteId, body);
-                _timelinePeriod = 0;
-                _updateTimelineSelection?.Invoke();
-                OpenPage(id);
-                _automaticPageNameId = id;
-                ReloadLists();
-                _caret = _editor.CaretOffset = body.Length;
-                SwitchMode(EditorMode.Insert);
-                _editor.Select(body.Length, 0);
-                UpdateStatus();
+                CreateNewPage(_noteId);
             }
         });
         if (!notes)
@@ -93,5 +81,33 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         });
         return menuActions;
+    }
+
+    private void CreateNewPage(long? noteId)
+    {
+        if (!SaveCurrent()) return;
+        var (id, caret) = CreateTimestampedPage(noteId);
+        _noteId = noteId;
+        _timelinePeriod = 0;
+        _updateTimelineSelection?.Invoke();
+        OpenPage(id);
+        ReloadLists();
+        BeginNewPageEditing(id, caret);
+    }
+
+    private (long Id, int Caret) CreateTimestampedPage(long? noteId)
+    {
+        var name = DateTime.Now.ToString(PageNaming.TimestampFormat, System.Globalization.CultureInfo.InvariantCulture);
+        var body = name + "\n";
+        return (_store.Create(name, false, noteId, body), body.Length);
+    }
+
+    private void BeginNewPageEditing(long id, int caret, bool focusEditor = true)
+    {
+        _automaticPageNameId = id;
+        _caret = _editor.CaretOffset = caret;
+        SwitchMode(EditorMode.Insert, focusEditor);
+        _editor.Select(caret, 0);
+        UpdateStatus();
     }
 }

@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 
 namespace ViMarkdown;
@@ -17,6 +18,27 @@ public sealed class ClipboardImageData : IDataTransfer, IAsyncDataTransfer
         item ??= new DataTransferItem();
         item.Set(DataFormat.Bitmap, () => _bitmap);
         _items = [item];
+    }
+
+    internal static async Task SetPngAsync(IClipboard clipboard, byte[] png)
+    {
+        IAsyncDataTransfer transfer;
+        if (OperatingSystem.IsMacOS())
+        {
+            // The native PNG representation preserves the original pixel bounds on macOS.
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(DataFormat.CreateBytesPlatformFormat("public.png"), png));
+            transfer = data;
+        }
+        else
+            transfer = new ClipboardImageData(png);
+
+        try { await clipboard.SetDataAsync(transfer); }
+        catch
+        {
+            transfer.Dispose();
+            throw;
+        }
     }
 
     public IReadOnlyList<DataFormat> Formats => _items[0].Formats;

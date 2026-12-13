@@ -68,15 +68,8 @@ internal sealed partial class DiagramCanvas
             _handle = -1;
             if (chosen.Count == 1 && !chosen[0].Collapsed)
             {
-                var handles = Handles(DiagramRenderer.ShapeBounds(chosen[0]));
-                for (var i = 0; i < handles.Length; i++)
-                {
-                    var delta = handles[i] - handlePoint;
-                    if (!HasResizeHandle(chosen[0], i) || Math.Abs(delta.X) > 5 / Zoom || Math.Abs(delta.Y) > 5 / Zoom)
-                        continue;
-                    _handle = i;
-                    break;
-                }
+                _handle = ShapeResizeHandles.Hit(DiagramRenderer.ShapeBounds(chosen[0]), handlePoint, 5 / Zoom,
+                    index => HasResizeHandle(chosen[0], index));
             }
             if (_handle>=0 && !duplicate)
             {
@@ -254,23 +247,11 @@ internal sealed partial class DiagramCanvas
     {
         point=_resizeTransform.Invert().Transform(point);
         var r=_resizeBounds;
-        var left=_handle is 0 or 6 or 7; var right=_handle is 2 or 3 or 4;
-        var top=_handle is 0 or 1 or 2; var bottom=_handle is 4 or 5 or 6;
-        var width=Math.Max(1,right ? point.X-r.Left : left ? r.Right-point.X : r.Width);
-        var height=Math.Max(1,bottom ? point.Y-r.Top : top ? r.Bottom-point.Y : r.Height);
         var before=_before.First(s=>s.Id==_resizeRootId);
-        var sx=Math.Clamp(width/r.Width,16/before.Width,8192/before.Width);
-        var sy=Math.Clamp(height/r.Height,16/before.Height,8192/before.Height);
-        if (preserveAspectRatio && _handle % 2 == 0)
-        {
-            // Project onto the original diagonal, keeping the opposite corner anchored.
-            var scale = (width * r.Width + height * r.Height) /
-                (r.Width * r.Width + r.Height * r.Height);
-            var minimum = Math.Max(16 / before.Width, 16 / before.Height);
-            var maximum = Math.Min(8192 / before.Width, 8192 / before.Height);
-            sx = sy = Math.Clamp(scale, minimum, maximum);
-        }
-        var x=left ? r.Right-r.Width*sx : r.Left; var y=top ? r.Bottom-r.Height*sy : r.Top;
+        var resized = ShapeResizeHandles.Resize(r, _handle, point, preserveAspectRatio,
+            16 / before.Width, 16 / before.Height, 8192 / before.Width, 8192 / before.Height);
+        var sx = resized.Width / r.Width; var sy = resized.Height / r.Height;
+        var x = resized.X; var y = resized.Y;
         var shape=Document.Shapes.First(s=>s.Id==before.Id);
         var w=before.Width*sx;var h=before.Height*sy;var center=_resizeTransform.Transform(new Point(x+w/2,y+h/2));
         var nx=Math.Clamp(center.X-w/2,-100000,100000);var ny=Math.Clamp(center.Y-h/2,-100000,100000);
@@ -363,13 +344,10 @@ internal sealed partial class DiagramCanvas
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if ((e.KeyModifiers & KeyModifiers.Control) != 0)
+        if (EditorWindowLayout.TryWheelZoom(e, Zoom, out var zoom))
         {
-            if (e.Delta.Y != 0)
-                SetZoom(Zoom + Math.Sign(e.Delta.Y) * 0.25, e.GetPosition(this));
+            if (zoom != Zoom) SetZoom(zoom, e.GetPosition(this));
         }
-        else if ((e.KeyModifiers & KeyModifiers.Meta) != 0)
-            SetZoom(Zoom * Math.Pow(1.15, e.Delta.Y), e.GetPosition(this));
         else { Pan+=new Vector(e.Delta.X*32,e.Delta.Y*32); ViewChanged?.Invoke(); InvalidateVisual(); }
         e.Handled=true;
     }

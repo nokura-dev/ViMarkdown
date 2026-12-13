@@ -74,7 +74,7 @@ public sealed partial class MainWindow
                 else if (list.SelectedItem is StoredDiagram diagram)
                 {
                     _store.RestoreDiagram(diagram.Id);
-                    RefreshDiagramPreviews();
+                    RefreshPagePreviews();
                 }
                 Reload();
             }

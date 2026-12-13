@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         _rich.DiagramCreateRequested += CreateDiagramAt;
         _rich.DiagramChooseRequested += ChooseExistingDiagramAt;
         _rich.ImageCopyRequested += async data => await CopyImageAsync(data);
+        _rich.ImageEditRequested += OpenPageImageEditor;
         _saveTimer.Tick += (_, _) => SaveCurrent(recordHistory: false);
         _historyTimer.Tick += (_, _) => SaveCurrent();
         Closing += HandleWorkspaceClosing;
@@ -105,10 +106,23 @@ public sealed partial class MainWindow
     }
 
     private bool _waitingForDiagramClose;
+    private bool _waitingForCaptureClose;
 
     private async void HandleWorkspaceClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_waitingForDiagramClose) { e.Cancel = true; return; }
+        if (_closeToTray && !e.IsProgrammatic && e.CloseReason == WindowCloseReason.WindowClosing)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+        if (_waitingForDiagramClose || _waitingForCaptureClose) { e.Cancel = true; return; }
+        if (_closeToTray && WorkspaceDialog is { } dialog)
+        {
+            e.Cancel = true;
+            ActivateWithDialog(dialog);
+            return;
+        }
         if (!IsDetachedEditor && _diagramEditor is { IsVisible: true } diagram)
         {
             // Keep the DB alive until the asynchronous save/discard/cancel flow has finished.
@@ -121,13 +135,24 @@ public sealed partial class MainWindow
                     Dispatcher.UIThread.Post(() =>
                     {
                         _waitingForDiagramClose = false;
-                        if (IsVisible) Close();
+                        if (PlatformImpl is not null) Close();
                     });
                     return;
                 }
             }
             catch (Exception ex) { _saveStatus.Text = "終了を中断しました: " + ex.Message; }
             _waitingForDiagramClose = false;
+            return;
+        }
+        if (_captureWindows.Count != 0)
+        {
+            e.Cancel = true;
+            _waitingForCaptureClose = true;
+            bool confirmed;
+            try { confirmed = await CloseCaptureWindowsAsync(); }
+            finally { _waitingForCaptureClose = false; }
+            if (confirmed)
+                Dispatcher.UIThread.Post(() => { if (PlatformImpl is not null) Close(); });
             return;
         }
         if (!PrepareEditorWindowsForClose()) e.Cancel = true;

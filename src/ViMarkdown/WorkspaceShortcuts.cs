@@ -50,7 +50,6 @@ public sealed partial class MainWindow
         }
         (bool Notes, string Action)? command = (e.Key, modifiers) switch
         {
-            (Key.N, KeyModifiers.Control | KeyModifiers.Shift) => (true, "作成"),
             (Key.N, KeyModifiers.Control) => (false, "作成"),
             (Key.F2, KeyModifiers.Control) => (true, "名前変更"),
             (Key.F2, KeyModifiers.None) => (false, "名前変更"),

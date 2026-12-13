@@ -154,7 +154,7 @@ internal sealed partial class DiagramCanvas
         if(SelectedConnector is {} selected)
         {
             var route=DiagramConnectorGeometry.Route(Document,selected);
-            var handle = Array.FindIndex(new[] { route[0], route[^1] }, a => (a - p).Magnitude() <= 7 / Zoom);
+            var handle = ShapeResizeHandles.HitEndpoint(route[0], route[^1], p, 7 / Zoom);
             var segment = DiagramConnectorGeometry.CentralSegment(route);
             if (handle >= 0 || segment > 0 && route.Count <= 128 &&
                 (SegmentCenter(route, segment) - p).Magnitude() <= 6 / Zoom)
@@ -269,7 +269,7 @@ internal sealed partial class DiagramCanvas
             DiagramConnectorDrawing.DrawSelectedRoute(context, c, route,
                 new Pen(WorkspaceColors.Accent, Math.Max(c.Width, 2 / Zoom)));
             if(SelectionCount!=1)continue;
-            foreach(var p in new[]{route[0],route[^1]})context.DrawEllipse(Brushes.White,pen,p,4/Zoom,4/Zoom);
+            foreach (var p in new[] { route[0], route[^1] }) ShapeResizeHandles.DrawEndpoint(context, p, pen, 4 / Zoom);
             var segment = DiagramConnectorGeometry.CentralSegment(route);
             if (segment > 0 && route.Count <= 128)
             {

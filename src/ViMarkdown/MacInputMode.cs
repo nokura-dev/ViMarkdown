@@ -1,10 +1,20 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
+using Avalonia.Threading;
 
 namespace ViMarkdown;
 
 internal static class MacInputMode
 {
+    public static void SynchronizeOnTextFocus(Window owner, TextBox input)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        input.GotFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (input.IsKeyboardFocusWithin) SynchronizeMainWindow(owner);
+        }, DispatcherPriority.Loaded);
+    }
+
     // Cocoa distinguishes the keyboard target from the main document window.
     // Promote only the actual key window, without changing keyboard focus.
     public static void SynchronizeMainWindow(Window owner)

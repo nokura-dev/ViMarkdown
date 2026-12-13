@@ -74,22 +74,28 @@ internal static class HelpDialogs
         void PopulateBasic()
         {
             basic.Children.Clear();
-            var mod = os.SelectedIndex == 1 ? "Ctrl / ⌘" : "Ctrl";
+            var mac = os.SelectedIndex == 1;
+            var mod = mac ? "Ctrl / ⌘" : "Ctrl";
+            var trayMod = mac ? "⌘" : "Ctrl";
             foreach (var (action, key) in new (string, string)[]
             {
-                ("ページ作成", mod + "+N"), ("ノート作成", mod + "+Shift+N"),
+                ("アプリを終了", mac ? "⌘+Q" : "Alt+F4"),
+                ("前面のウィンドウを閉じる", mac ? "⌘+W" : "Ctrl+W"),
+                ("ページ作成", mod + "+N"),
+                ("ウィンドウを表示（常駐）", trayMod + "+Shift+M"),
+                ("新しいページを別ウィンドウで開く（常駐）", trayMod + "+Shift+N"),
+                ("新しい図面を作成（常駐）", trayMod + "+Shift+D"),
                 ("ページ名変更", "F2"), ("ノート名変更", mod + "+F2"),
                 ("ページ内検索", mod + "+F"), ("ノート内検索", mod + "+Shift+F"),
                 ("前／次のペインへ移動", mod + "+Shift+← / →"),
                 ("ノート一覧を閉じる／開く", mod + "+1"),
                 ("ページ一覧を閉じる／開く", mod + "+2"),
-                ("別ウィンドウを閉じる", mod + "+W"),
                 ("一覧の項目を選択", "↑ / ↓"), ("ページの選択範囲を拡張", "Shift+↑ / ↓"),
                 ("一覧のページ／ノートを削除", "Delete"),
                 ("挿入中に画像・テキストを貼り付け", mod + "+V"),
                 ("検索を実行／検索結果を開く", "Enter"), ("検索結果を閉じて本文へ戻る", "Esc"),
                 ("検索欄から検索範囲へ移動", "Shift+Tab"), ("検索範囲から検索欄へ移動", "Tab"),
-                ("検索範囲の候補を展開", os.SelectedIndex == 1 ? "⌘+↓" : "Alt+↓"),
+                ("検索範囲の候補を展開", mac ? "⌘+↓" : "Alt+↓"),
                 ("スライドショー開始／終了", "F5"), ("スライドショーを終了", "Esc"),
                 ("スライドショー中にスクロール", "↑ / ↓")
             }) AddRow(basic, action, key);

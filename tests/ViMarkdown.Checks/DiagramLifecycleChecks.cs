@@ -8,6 +8,28 @@ internal static class DiagramLifecycleChecks
     {
         using (var f = new DiagramTestSession())
         {
+            f.Main.Hide();
+            try
+            {
+                DiagramTestSession.Call(f.Main, "CreateTrayDiagram");
+                DiagramTestSession.Pump();
+                var editor = f.Editor;
+                check(!f.Main.IsVisible && editor.IsVisible && editor.Owner is null,
+                    "常駐メニューからメインを表示せず独立したダイアグラムエディタを開く");
+                DiagramTestSession.AddRectangle(editor);
+                check(DiagramTestSession.Save(editor) && f.Store.GetDiagram(editor.DiagramId) is not null &&
+                    !f.Store.Items().Single(p => p.Id == f.PageId).Body.Contains(editor.DiagramId), "常駐メニューから開いた新規図面は単体で保存する");
+            }
+            finally
+            {
+                if (DiagramTestSession.Field<DiagramEditorWindow?>(f.Main, "_diagramEditor") is { } editor)
+                    DiagramTestSession.Abandon(editor);
+                f.Main.Close();
+                DiagramTestSession.Pump();
+            }
+        }
+        using (var f = new DiagramTestSession())
+        {
             f.Open(); var first = f.Editor; var firstId = first.DiagramId;
             DiagramTestSession.AddRectangle(first);
             f.Open();

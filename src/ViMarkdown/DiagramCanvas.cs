@@ -115,7 +115,6 @@ internal sealed partial class DiagramCanvas : Control
     }
     private void NotifySelection() { if(Document.ToJson()==_checkpoint) _checkpointSelection=_selected.ToArray(); SelectionChanged?.Invoke(Selected); InvalidateVisual(); }
     private static Rect Union(IEnumerable<DiagramRectangle> shapes) => shapes.Select(DiagramRenderer.VisualBounds).Aggregate((a,b)=>a.Union(b));
-    private static Point[] Handles(Rect r) => [r.TopLeft,new(r.Center.X,r.Top),r.TopRight,new(r.Right,r.Center.Y),r.BottomRight,new(r.Center.X,r.Bottom),r.BottomLeft,new(r.Left,r.Center.Y)];
     private static bool HasResizeHandle(DiagramRectangle shape, int index) =>
         shape.Kind != DiagramCallout.Kind || index % 2 == 0;
 
@@ -192,9 +191,8 @@ internal sealed partial class DiagramCanvas : Control
             context.DrawRectangle(null, new Pen(WorkspaceColors.Accent, 1.5 / Zoom), rect);
             var handlePen = new Pen(WorkspaceColors.Accent, 1 / Zoom);
             void DrawHandle(Point point) =>
-                context.DrawRectangle(Brushes.White, handlePen,
-                    new Rect(point.X - 3 / Zoom, point.Y - 3 / Zoom, 6 / Zoom, 6 / Zoom));
-            var handles = shape.Collapsed ? Array.Empty<Point>() : Handles(rect);
+                ShapeResizeHandles.Draw(context, point, handlePen, 3 / Zoom);
+            var handles = shape.Collapsed ? Array.Empty<Point>() : ShapeResizeHandles.Positions(rect);
             for (var i = 0; i < handles.Length; i++)
             {
                 if (HasResizeHandle(shape, i)) DrawHandle(handles[i]);

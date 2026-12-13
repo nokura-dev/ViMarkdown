@@ -14,6 +14,7 @@ internal static class DiagramColors
         new("白", "#FFFFFF", "#FFFFFF"),
         new("赤", "#9E1B32", "#FFFBFB"),
         new("橙", "#B45309", "#FFFCF9"),
+        new("黄", "#B38A00", "#FFFBE6"),
         new("緑", "#0B6E4F", "#FAFEFA"),
         new("青緑", "#0F766E", "#F8FEFD"),
         new("青", "#1D4ED8", "#E0F2FE"),

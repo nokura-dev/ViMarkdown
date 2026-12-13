@@ -365,6 +365,14 @@ internal static class VimCommandChecks
         session.Prompt(":", "w"); check(window.IsVisible, "wは保存してウィンドウを維持");
         session.Reset("![画像](asset://test)\n次"); session.Keys("x"); check(editor.Text == "次", "画像上のxは原文行を削除");
         session.Reset("`![画像](asset://test)`", 1); session.Keys("x"); check(editor.Text == "`[画像](asset://test)`", "コード内の画像表記は文字単位削除");
-        session.Prompt(":", "wq"); check(!window.IsVisible, "wqで保存して終了");
+        bool ShowsStatus(string text) => window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == text);
+        foreach (var command in new[] { "q", "quit", "q!", "x" })
+        {
+            session.Prompt(":", command);
+            check(window.IsVisible && ShowsStatus("未対応のコマンド: " + command), $":{command}は未対応でウィンドウを維持");
+        }
+        session.Reset("wqで保存する本文");
+        session.Prompt(":", "wq");
+        check(window.IsVisible && ShowsStatus("保存済み"), "wqは本文を保存してウィンドウを維持");
     }
 }

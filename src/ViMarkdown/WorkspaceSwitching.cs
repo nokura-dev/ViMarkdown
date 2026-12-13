@@ -30,7 +30,7 @@ public sealed partial class MainWindow
             if (string.Equals(Path.GetFullPath(_store.DatabasePath), path, comparison)) return;
 
             // Save and close every detached editor while it still uses the old DB.
-            if (!PrepareEditorWindowsForClose())
+            if (!await CloseCaptureWindowsAsync() || !PrepareEditorWindowsForClose())
             {
                 _saveStatus.Text = "切替を中断しました。編集内容の保存と別ウィンドウを確認してください。";
                 return;

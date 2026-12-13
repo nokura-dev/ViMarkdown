@@ -102,7 +102,31 @@ internal static class DetachedEditorChecks
             check(!main.IsVisible && !second.IsVisible && Windows(main).Count == 0,
                 "メイン終了時にすべてのエディタを閉じる");
         }
+        CheckTrayPage(check);
         CheckSaveFailure(check);
+    }
+
+    private static void CheckTrayPage(Action<bool, string> check)
+    {
+        using var session = new EditorSession();
+        var main = session.Window;
+        var store = Field<WorkspaceStore>(main, "_store");
+        var activePage = Field<long?>(main, "_activePageId");
+        main.Hide();
+        Call(main, "CreateTrayPage");
+        Dispatcher.UIThread.RunJobs();
+
+        var (id, editor) = Windows(main).Single();
+        var page = store.Items().Single(p => p.Id == id);
+        var source = Editor(editor);
+        check(!main.IsVisible && editor.IsVisible && editor.Owner is null && Field<long?>(main, "_activePageId") == activePage,
+            "常駐メニューから、メインの表示と選択を変えずに独立したページエディタを開く");
+        check(page.NoteId is null && source.Text == page.Name + "\n" && source.IsVisible && source.CaretOffset == source.Text.Length,
+            "常駐メニューの新規ページは未分類に日時名で作成し、2行目の先頭で挿入モードにする");
+        source.Text += "# 常駐メニューから作成したページ";
+        editor.Close();
+        check(!main.IsVisible && store.Items().Single(p => p.Id == id).Name == "常駐メニューから作成したページ",
+            "別窓の終了時にメインを表示せず本文を保存して自動命名する");
     }
 
     private static void CheckSaveFailure(Action<bool, string> check)

@@ -45,7 +45,15 @@ Copy-Item "$PSScriptRoot/publish/*" $target -Recurse -Force
 $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'ViMarkdown.lnk'))
 $link.TargetPath = Join-Path $target 'ViMarkdown.exe'
+$link.Arguments = ''
+$link.WorkingDirectory = $target
 $link.Save()
+$startup = [Environment]::GetFolderPath('Startup', 'Create')
+$startupLink = $shell.CreateShortcut((Join-Path $startup 'ViMarkdown.lnk'))
+$startupLink.TargetPath = $link.TargetPath
+$startupLink.Arguments = '--tray'
+$startupLink.WorkingDirectory = $target
+$startupLink.Save()
 '@ | Set-Content (Join-Path $out 'Install.ps1') -Encoding utf8
     Compress-Archive -Path "$out/*" -DestinationPath "$out.zip"
 }

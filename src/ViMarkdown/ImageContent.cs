@@ -10,9 +10,11 @@ public static class ImageContent
 {
     private static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
 
+    internal static bool IsPng(ReadOnlySpan<byte> data) => data.StartsWith(Signature);
+
     public static Vector? ReadPngDpi(ReadOnlySpan<byte> png)
     {
-        if (!png.StartsWith(Signature)) return null;
+        if (!IsPng(png)) return null;
         for (var offset = 8; offset <= png.Length - 12;)
         {
             var length = BinaryPrimitives.ReadUInt32BigEndian(png[offset..]);
@@ -102,12 +104,16 @@ public static class ImageContent
     }
 
     public static Size DisplaySize(Bitmap bitmap, byte[] data, double width)
+        => DisplaySize(bitmap, data, width, double.PositiveInfinity);
+
+    internal static Size DisplaySize(Bitmap bitmap, byte[] data, double width, double maximumHeight)
     {
         var dpi = ReadPngDpi(data) ?? bitmap.Dpi;
         // One scale on both axes preserves the pixel aspect ratio even for
         // files with inconsistent X/Y density. Never upscale low-DPI images.
         var naturalScale = 96 / Math.Max(96, Math.Max(dpi.X, dpi.Y));
-        var scale = Math.Min(naturalScale, Math.Min(Math.Max(1, width) / bitmap.PixelSize.Width, 336.0 / bitmap.PixelSize.Height));
+        var widthScale = Math.Max(1, width) / bitmap.PixelSize.Width;
+        var scale = Math.Min(naturalScale, Math.Min(widthScale, maximumHeight / bitmap.PixelSize.Height));
         return new(bitmap.PixelSize.Width * scale, bitmap.PixelSize.Height * scale);
     }
 }

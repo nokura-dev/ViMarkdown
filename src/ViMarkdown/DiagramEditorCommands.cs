@@ -53,13 +53,9 @@ public sealed partial class DiagramEditorWindow
                 _canvas.Focus();
                 return;
             }
-            if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0 &&
-                !IsDialogActive && !IsPaletteDragActive)
-            {
-                _canvas.SetZoom(1);
-                e.Handled = true;
+            if (!IsDialogActive && !IsPaletteDragActive &&
+                EditorWindowLayout.HandleZoomShortcut(e, () => _canvas.SetZoom(1), _canvas.FitAll))
                 return;
-            }
             if(!(e.KeyModifiers==KeyModifiers.Control ||
                 OperatingSystem.IsMacOS() && e.KeyModifiers==KeyModifiers.Meta)) return;
             if(e.Key==Key.I)
@@ -70,11 +66,6 @@ public sealed partial class DiagramEditorWindow
                     _canvas.SetConnectionMode(true);
                     _canvas.Focus();
                 }
-            }
-            else if(e.Key==Key.W)
-            {
-                e.Handled=true;
-                if(!IsDialogActive && !IsPaletteDragActive) Close();
             }
         },RoutingStrategies.Tunnel);
         var changeShape = new MenuItem { Header = "図形変更", Icon = ToolbarButtons.CreateIcon("change-shape") };

@@ -59,6 +59,12 @@ public sealed partial class MainWindow
         }
         int? contextOffset=null;
         string? contextDiagram=null;
+        string? contextImage = null;
+        var editImage = new MenuItem { Header = "画像を注釈・編集", Icon = ToolbarButtons.CreateIcon("insert") };
+        editImage.Click += (_, _) =>
+        {
+            if (contextImage is { } url) OpenPageImageEditor(url);
+        };
         var diagramItem = new MenuItem { Header = "ダイアグラム", Icon = ToolbarButtons.CreateIcon("diagram") };
         var diagramActions = DiagramPicker.CreateMenuItems(
             () => CreateDiagramAt(contextOffset ?? editor.CaretOffset),
@@ -111,25 +117,42 @@ public sealed partial class MainWindow
             new Separator(),
             Conversion("標準テキストに変換", "標準テキスト", "text"),
             new Separator(),
-            diagramItem
+            diagramItem,
+            editImage
         };
         var menu = new EditorContextMenu { ItemsSource = items };
         menu.Opening += (_, e) =>
         {
             e.Cancel = _isSlideshow || _activePageId is null;
             var offset=contextOffset ?? editor.CaretOffset;
+            contextImage = _mode == EditorMode.Insert ? ImageAssetAtSourceOffset(Projection.Build(_pageContent.Text), offset) : null;
+            editImage.IsVisible = contextImage is not null;
+            editImage.IsEnabled = !editor.IsReadOnly && !IsPageDetached;
             contextDiagram = DiagramAtOffset(offset);
             diagramItem.Header = contextDiagram is null ? "ダイアグラム" : "ダイアグラムを編集";
             diagramItem.ItemsSource = contextDiagram is null ? diagramActions : null;
             diagramItem.IsEnabled=!editor.IsReadOnly && !IsPageDetached;
             var conversionVisible=_mode==EditorMode.Insert && editor.SelectionLength>0;
-            foreach(var item in items.Where(item=>!ReferenceEquals(item,diagramItem)))
+            foreach(var item in items.Where(item=>item!=diagramItem && item!=editImage))
             {
                 item.IsVisible=conversionVisible;
                 if(item is MenuItem command)command.IsEnabled=!editor.IsReadOnly;
             }
         };
         editor.ContextMenu = menu;
+    }
+
+    private static string? ImageAssetAtSourceOffset(IEnumerable<DisplayUnit> units, int offset)
+    {
+        foreach (var unit in units)
+        {
+            if (offset >= unit.Start && offset < unit.End && RichSurface.EditableImageUrl(unit) is { } url)
+                return url;
+            if (unit.Table is { } table &&
+                ImageAssetAtSourceOffset(table.SelectMany(row => row).SelectMany(cell => cell), offset) is { } cellUrl)
+                return cellUrl;
+        }
+        return null;
     }
 }
 

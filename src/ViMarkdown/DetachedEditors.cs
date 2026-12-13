@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private Border? _detachedPageNotice;
     private Button? _activateDetachedEditor;
     private bool _closingWorkspace;
-    private bool IsDetachedEditor => _workspaceOwner is not null;
+    internal bool IsDetachedEditor => _workspaceOwner is not null;
     private bool IsPageDetached => !IsDetachedEditor && _activePageId is { } id && _detachedEditors.ContainsKey(id);
 
     private Control WrapEditorForDetachment(Control editor)
@@ -95,6 +95,11 @@ public sealed partial class MainWindow
         if (!_vimInputTail.IsCompleted || _workspaceShortcutRunning || OwnedWindows.Any(w => w.IsVisible)) return;
         FinishBlockInsert();
         if (!SaveCurrent() || _store.FindItem(id, includeBody: false) is not { IsNote: false }) return;
+        ShowDetachedEditor(id);
+    }
+
+    private void ShowDetachedEditor(long id, int? newPageCaret = null)
+    {
         MainWindow? window = null;
         try
         {
@@ -102,7 +107,9 @@ public sealed partial class MainWindow
             var mode = _mode;
             window = new MainWindow(_store.DatabasePath, this, id);
             _detachedEditors.Add(id, window);
-            if (_activePageId == id)
+            if (newPageCaret is { } initialCaret)
+                window.BeginNewPageEditing(id, initialCaret, focusEditor: false);
+            else if (_activePageId == id)
             {
                 window._caret = window._editor.CaretOffset = Math.Clamp(caret, 0, window._pageContent.TextLength);
                 window.SwitchMode(mode, focusEditor: false);
@@ -142,7 +149,7 @@ public sealed partial class MainWindow
             FinishBlockInsert();
             return SaveCurrent();
         }
-        if (!CloseDiagramEditor()) return false;
+        if (_captureWindows.Count != 0 || !CloseDiagramEditor()) return false;
         FinishBlockInsert();
         foreach (var window in _detachedEditors.Values) window.FinishBlockInsert();
         if (!SaveAllEditors()) return false;
@@ -159,6 +166,7 @@ public sealed partial class MainWindow
     private void DetachedEditorClosed()
     {
         if (_workspaceOwner is not { } workspace || _detachedPageId is not { } id) return;
+        if (ReferenceEquals(workspace._lastActiveDetachedEditor, this)) workspace._lastActiveDetachedEditor = null;
         workspace._detachedEditors.Remove(id);
         if (workspace._closingWorkspace) return;
         if (workspace._activePageId == id)

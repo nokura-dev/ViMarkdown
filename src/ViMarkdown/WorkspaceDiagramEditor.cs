@@ -12,9 +12,10 @@ public sealed partial class MainWindow
 
     private async void OpenDiagramEditor(string? diagramId = null) => await OpenDiagramEditorAsync(diagramId);
 
-    private async Task OpenDiagramEditorAsync(string? diagramId = null, bool restoreDraft = false, DiagramInsertionBinding? insertionOverride = null)
+    private async Task OpenDiagramEditorAsync(string? diagramId = null, bool restoreDraft = false,
+        DiagramInsertionBinding? insertionOverride = null, bool fromTray = false)
     {
-        if (_isSlideshow) return;
+        if (_isSlideshow && !fromTray) return;
         var workspace = _workspaceOwner ?? this;
         if (workspace._openingDiagramEditor || workspace._switchingWorkspace || workspace._closingWorkspace || workspace._waitingForDiagramClose) return;
         workspace._openingDiagramEditor = true;
@@ -22,7 +23,7 @@ public sealed partial class MainWindow
         {
             if (workspace._diagramEditor is { IsVisible: true } same && diagramId == same.DiagramId)
             {
-                ActivateDiagramEditor(same);
+                ScheduleEditorActivation(same);
                 return;
             }
             var store = workspace._store;
@@ -40,7 +41,7 @@ public sealed partial class MainWindow
                     _ = DiagramDocument.FromJson(selected.Json);
                 }
             }
-            var insertion = diagramId is null ? insertionOverride ?? CaptureDiagramInsertion() : null;
+            var insertion = diagramId is null && !fromTray ? insertionOverride ?? CaptureDiagramInsertion() : null;
             if (workspace._diagramEditor is { IsVisible: true } previous)
             {
                 ActivateDiagramEditor(previous);
@@ -62,17 +63,27 @@ public sealed partial class MainWindow
             }
             var window = new DiagramEditorWindow(store, insertion, diagramId, recovery);
             workspace._diagramEditor = window;
-            window.Saved += _ => workspace.RefreshDiagramPreviews();
-            window.OwnerCloseConfirmed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                // Avalonia can cancel an owner close at the child before raising the owner's Closing event.
-                if (workspace.IsVisible && !workspace._waitingForDiagramClose) workspace.Close();
-            });
+            window.Saved += _ => workspace.RefreshPagePreviews();
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(workspace._diagramEditor, window)) workspace._diagramEditor = null;
             };
-            window.Show(workspace);
+            if (fromTray)
+            {
+                if (window.WindowStartupLocation == WindowStartupLocation.CenterOwner)
+                    window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                window.Show();
+            }
+            else
+            {
+                window.OwnerCloseConfirmed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    // Avalonia can cancel an owner close at the child before raising the owner's Closing event.
+                    if (workspace.IsVisible && !workspace._waitingForDiagramClose) workspace.Close();
+                });
+                window.Show(workspace);
+            }
+            ScheduleEditorActivation(window);
         }
         catch (Exception ex)
         {
@@ -135,7 +146,7 @@ public sealed partial class MainWindow
                 var saved=store.GetDiagram(diagram.Id) ?? throw new InvalidOperationException("図面が見つかりません。");
                 _=DiagramDocument.FromJson(saved.Json);
                 insertion.Insert(saved.Id);
-                workspace.RefreshDiagramPreviews();
+                workspace.RefreshPagePreviews();
             }
         }
         catch(Exception ex){_saveStatus.Text="図面の選択失敗: "+ex.Message;return;}
@@ -214,7 +225,7 @@ public sealed partial class MainWindow
         catch (Exception) { return null; } // The preview displays its existing missing-image diagnostic.
     }
 
-    private void RefreshDiagramPreviews()
+    private void RefreshPagePreviews()
     {
         _rich.InvalidateImages();
         foreach (var window in _detachedEditors.Values) window._rich.InvalidateImages();

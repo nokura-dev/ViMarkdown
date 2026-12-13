@@ -13,7 +13,7 @@ internal static class ImageSizingChecks
         {
             (new PixelSize(400, 200), new Vector(192, 192), 800.0, new Size(200, 100)),
             (new PixelSize(80, 40), new Vector(96, 96), 800.0, new Size(80, 40)),
-            (new PixelSize(500, 1000), new Vector(96, 96), 800.0, new Size(168, 336)),
+            (new PixelSize(500, 440), new Vector(96, 96), 800.0, new Size(500, 440)),
             (new PixelSize(800, 200), new Vector(96, 96), 137.0, new Size(137, 34.25)),
             (new PixelSize(200, 100), new Vector(192, 96), 800.0, new Size(100, 50))
         })

@@ -36,16 +36,5 @@ public static class DiagramFileOutput
         return true;
     }
 
-    // Write beside the target and replace only after success, keeping an existing file on failure.
-    public static void Write(string path,byte[] bytes)
-    {
-        var full=Path.GetFullPath(path);var temporary=Path.Combine(Path.GetDirectoryName(full)!,".vimarkdown-"+Guid.NewGuid().ToString("N")+".tmp");
-        try
-        {
-            using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            {stream.Write(bytes);stream.Flush(true);}
-            File.Move(temporary,full,true);
-        }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
-    }
+    public static void Write(string path, byte[] bytes) => AtomicFile.Write(path, bytes);
 }

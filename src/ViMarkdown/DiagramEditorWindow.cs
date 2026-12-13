@@ -43,6 +43,8 @@ public sealed partial class DiagramEditorWindow : Window
         _name.LineHeight = Math.Ceiling(nameLine.Height);
         _name.MinHeight = Math.Max(28, _name.LineHeight + _name.Padding.Top + _name.Padding.Bottom + 2);
         DiagramDialogs.ApplyControlAppearance(this);
+        Activated += (_, _) => MacInputMode.SynchronizeMainWindow(this);
+        MacInputMode.SynchronizeOnTextFocus(this, _shapeText);
         Content = BuildContent();
         ConfigureEditingCommands();
         ConfigureDiagramWindowPlacement();
