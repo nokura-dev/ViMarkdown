@@ -1,13 +1,13 @@
-Version: 1.4.0-dev.1
+Version: 1.4.0-dev.3
 Runtime: win-x64
-Source commit: 717e240ec88d786218741f63fd7693284a8d70bd
-Source: https://github.com/nokura-dev/ViMarkdown/tree/717e240ec88d786218741f63fd7693284a8d70bd
-Build date: 2026-12-14 (Asia/Tokyo)
+Source commit: 5529d9c6fb15fcba2fc9f725922b5bc936a71cc5
+Source: https://github.com/nokura-dev/ViMarkdown/tree/5529d9c6fb15fcba2fc9f725922b5bc936a71cc5
+Build date: 2026-12-16 (Asia/Tokyo)
 Build host: macOS ARM64
 D2: v0.9.0 (official archive SHA-256 verified)
 Build: self-contained .NET 10.0.13 Release
 Tests: skipped for this build and publication
 Validation: ZIP integrity, SHA-256, architecture, version, and bundled files checked
-Build warnings: NU1900 (NuGet vulnerability data unavailable), AVA3001 (Avalonia unstable APIs enabled)
+Build warnings: AVA3001 (Avalonia unstable APIs enabled)
 Cross-build: Windows x64 built on macOS ARM64
 Application launch: not checked for this package
