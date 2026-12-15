@@ -13,14 +13,14 @@ public sealed partial class MainWindow
     internal void ConfigureTrayIcon(Application application)
     {
         var mac = OperatingSystem.IsMacOS();
-        var shortcuts = new List<(char Key, bool UseAltOnWindows, string Display, Action Run)>();
-        NativeMenuItem CreateItem(string label, string iconName, Action run, char? key = null, bool useAltOnWindows = false)
+        var shortcuts = new List<(char Key, string Display, Action Run)>();
+        NativeMenuItem CreateItem(string label, string iconName, Action run, char? key = null)
         {
             if (key is { } letter)
             {
-                var modifier = mac ? "Cmd" : useAltOnWindows ? "Alt" : "Ctrl";
+                var modifier = mac ? "Cmd" : "Alt";
                 var display = $"Shift+{modifier}+{letter}";
-                shortcuts.Add((letter, useAltOnWindows, display, run));
+                shortcuts.Add((letter, display, run));
                 label += $" ({display})";
             }
             var item = new NativeMenuItem(label) { Icon = ToolbarButtons.CreateMenuIcon(iconName) };
@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         var show = CreateItem("ウィンドウを表示", "tray-window", ShowFromTray, 'M');
         var newPage = CreateItem("新しいページを作成", "page", CreateTrayPage, 'N');
         var newDiagram = CreateItem("新しい図面を作成", "tray-diagram", CreateTrayDiagram, 'D');
-        var capture = CreateItem("画面キャプチャ", "tray-camera", StartScreenCapture, 'Z', useAltOnWindows: true);
+        var capture = CreateItem("画面キャプチャ", "tray-camera", StartScreenCapture, 'Z');
         var exit = CreateItem("終了", "tray-exit", ExitApplication);
 
         var iconFile = mac ? "ViMarkdownMacTray.png" : "ViMarkdown.ico";
@@ -56,12 +56,12 @@ public sealed partial class MainWindow
             if (!mac && (TryGetPlatformHandle()?.Handle ?? IntPtr.Zero) == IntPtr.Zero) return;
 
             var failures = new List<string>();
-            foreach (var (key, useAltOnWindows, display, run) in shortcuts)
+            foreach (var (key, display, run) in shortcuts)
             {
                 if (registrations.ContainsKey(key)) continue;
                 try
                 {
-                    registrations.Add(key, TrayShortcut.Register(this, key, useAltOnWindows, () => Dispatcher.UIThread.Post(() =>
+                    registrations.Add(key, TrayShortcut.Register(this, key, () => Dispatcher.UIThread.Post(() =>
                     {
                         if (tray.IsVisible && registrations.ContainsKey(key)) run();
                     })));

@@ -6,14 +6,14 @@ namespace ViMarkdown;
 
 internal static class TrayShortcut
 {
-    internal static Action Register(Window window, char key, bool useAltOnWindows, Action pressed) =>
-        OperatingSystem.IsMacOS() ? RegisterMac(key, pressed) : RegisterWindows(window, key, useAltOnWindows, pressed);
+    internal static Action Register(Window window, char key, Action pressed) =>
+        OperatingSystem.IsMacOS() ? RegisterMac(key, pressed) : RegisterWindows(window, key, pressed);
 
-    private static Action RegisterWindows(Window window, char key, bool useAlt, Action pressed)
+    private static Action RegisterWindows(Window window, char key, Action pressed)
     {
         var id = 0x5600 + key;
         const uint hotKeyMessage = 0x0312;
-        const uint alt = 0x0001, control = 0x0002, shift = 0x0004, noRepeat = 0x4000;
+        const uint alt = 0x0001, shift = 0x0004, noRepeat = 0x4000;
         var handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (handle == IntPtr.Zero) throw new InvalidOperationException("ウィンドウのハンドルを取得できません。");
 
@@ -28,7 +28,7 @@ internal static class TrayShortcut
         }
 
         Win32Properties.AddWndProcHookCallback(window, OnMessage);
-        if (!RegisterHotKey(handle, id, (useAlt ? alt : control) | shift | noRepeat, key))
+        if (!RegisterHotKey(handle, id, alt | shift | noRepeat, key))
         {
             var error = new Win32Exception(Marshal.GetLastPInvokeError());
             Win32Properties.RemoveWndProcHookCallback(window, OnMessage);

@@ -60,6 +60,7 @@ public sealed class RichSurface : Control
     private (RichTextLayout.ResizeTarget Target, Point PointerStart)? _resize;
     private IPointer? _resizePointer;
     private static readonly Cursor ResizeCursor = new(StandardCursorType.BottomRightCorner);
+    private static readonly Cursor LinkCursor = new(StandardCursorType.Hand);
     public Func<string, byte[]?>? ImageResolver { get; set; }
     public bool IsPresentation { get; set; }
     private double _presentationScale = 1;
@@ -447,8 +448,21 @@ public sealed class RichSurface : Control
         var p = e.GetPosition(this);
         var layout = EnsureLayout(Bounds.Width / PresentationScale);
         var point = new Point(p.X / PresentationScale - ContentOrigin.X, p.Y / PresentationScale - ContentOrigin.Y);
-        Cursor = layout.ResizableObjects().Any(target => ResizeHandle(target.Bounds).Contains(point))
-            ? ResizeCursor : null;
+        if (layout.ResizableObjects().Any(target => ResizeHandle(target.Bounds).Contains(point)))
+        {
+            Cursor = ResizeCursor;
+            return;
+        }
+
+        var overLink = !IsPresentation && layout.InteractiveAt(point)?.LinkUrl is string url &&
+            MarkdownLinkLauncher.TryResolve(url, out _);
+        Cursor = overLink ? LinkCursor : null;
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_resize is null) Cursor = null;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

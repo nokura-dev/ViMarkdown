@@ -200,7 +200,7 @@ internal sealed class ScreenCapturePicker
         private static readonly IBrush Shade = new SolidColorBrush(Color.FromArgb(54, 0, 0, 0));
         private static readonly IBrush HitArea = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
         private static readonly Pen Outline = new(new SolidColorBrush(Color.FromRgb(100, 183, 255)), 2);
-        private static readonly Pen MagnifierBorder = new(Brushes.White, 2);
+        private static readonly Pen MagnifierBorder = new(new SolidColorBrush(Color.FromRgb(96, 96, 96)), 2);
         private static readonly Pen CrosshairOutline = new(Brushes.Black, 3);
         private static readonly Pen CrosshairLine = new(Brushes.White, 1);
         private const double DragThreshold = 4;

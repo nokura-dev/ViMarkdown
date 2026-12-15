@@ -76,7 +76,7 @@ internal static class HelpDialogs
             basic.Children.Clear();
             var mac = os.SelectedIndex == 1;
             var mod = mac ? "Ctrl / ⌘" : "Ctrl";
-            var trayMod = mac ? "⌘" : "Ctrl";
+            var trayMod = mac ? "⌘" : "Alt";
             foreach (var (action, key) in new (string, string)[]
             {
                 ("アプリを終了", mac ? "⌘+Q" : "Alt+F4"),
